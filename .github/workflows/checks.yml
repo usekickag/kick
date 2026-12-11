@@ -48,8 +48,13 @@ jobs:
           sed -i 's/^KICK_MODEL=$/KICK_MODEL=fixture/' .env
           docker compose config --quiet
           docker compose up --build --detach
-      - run: |
-          curl --retry 20 --retry-connrefused --retry-delay 2 --fail http://127.0.0.1:3000/api/kick/health
+      - name: Wait for Kick to serve HTTP
+        run: >-
+          curl --fail --silent --show-error --max-time 3
+          --retry 20 --retry-all-errors --retry-delay 2 --retry-max-time 60
+          http://127.0.0.1:3000/api/kick/health
+      - name: Exercise Virtual, artifacts, and sign-in
+        run: |
           docker compose exec -T worker node --input-type=module - <<'JS'
           import assert from "node:assert/strict";
           import { randomUUID } from "node:crypto";
