@@ -1,0 +1,179 @@
+.page {
+  min-height: 100dvh;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  padding: 20px 16px;
+  background: linear-gradient(180deg, #4d00ff05, #ffffff00 12.6%), #fafafa;
+  color: #000;
+  font: 500 15px / 19px "Funnel Sans Variable", system-ui, sans-serif;
+}
+
+.content {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: min(100%, 339px);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.content h1, .content p {
+  margin: 0;
+}
+
+.content h1 {
+  font: inherit;
+  font-size: 20px;
+  line-height: 25px;
+}
+
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 41px;
+  gap: 10px;
+  width: 100%;
+}
+
+.field {
+  position: relative;
+  min-width: 0;
+}
+
+.input, .action {
+  appearance: none;
+  box-sizing: border-box;
+  height: 41px;
+  border-radius: 999px;
+  font: inherit;
+  color: inherit;
+}
+
+.input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px dashed rgb(0 0 0 / 10%);
+  background: #fff;
+  box-shadow: inset 0 -1px rgb(0 0 0 / 5%);
+}
+
+.input::placeholder, .divider {
+  color: rgb(0 0 0 / 25%);
+}
+
+.input::placeholder, .wrongPassword {
+  transition: opacity 160ms ease-out;
+}
+
+.input::placeholder {
+  opacity: 1;
+}
+
+.wrongPassword {
+  position: absolute;
+  inset: 11px 15px auto;
+  text-align: start;
+  color: #9c2020;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.field[data-wrong-password] {
+  animation: shakePasswordField 240ms ease-out;
+}
+
+.field[data-wrong-password] .input::placeholder,
+.field[data-wrong-password] .wrongPassword {
+  transition: none;
+}
+
+.field[data-wrong-password] .input::placeholder {
+  opacity: 0;
+}
+
+.field[data-wrong-password] .input:placeholder-shown + .wrongPassword {
+  opacity: 1;
+}
+
+@keyframes shakePasswordField {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(2px); }
+}
+
+.screenReaderOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid rgb(0 0 0 / 5%);
+  background: linear-gradient(180deg, #fff, #000), #f3f3f3;
+  background-blend-mode: soft-light;
+  box-shadow: inset 0 -2px 4px rgb(255 255 255 / 50%);
+  cursor: pointer;
+}
+
+.submit {
+  width: 41px;
+  padding: 0;
+  background-color: #dbc9ff;
+}
+
+.action:disabled {
+  cursor: default;
+}
+
+.form[aria-busy="true"] .submit {
+  cursor: wait;
+}
+
+.arrow, .key {
+  width: 19px;
+  height: 19px;
+  background: currentColor;
+}
+
+.arrow {
+  mask: url("/figma/sign-in-arrow.svg") center / contain no-repeat;
+}
+
+.key {
+  mask: url("/figma/passkey.svg") center / contain no-repeat;
+}
+
+.input:focus-visible, .action:focus-visible {
+  outline: 2px solid #4d00ff;
+  outline-offset: -3px;
+}
+
+.input:focus-visible {
+  outline-color: rgb(77 0 255 / 5%);
+}
+
+.error {
+  color: #9c2020;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .field[data-wrong-password] {
+    animation: none;
+  }
+
+  .input::placeholder, .wrongPassword {
+    transition: none;
+  }
+}

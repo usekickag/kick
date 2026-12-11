@@ -1,0 +1,90 @@
+services:
+  web:
+    build:
+      context: .
+      target: web
+    environment:
+      KICK_WORKER_URL: http://worker:4311
+      KICK_API_TOKEN_FILE: /run/secrets/kick_api_token
+      KICK_WEB_PASSWORD_HASH_FILE: /run/secrets/kick_web_password_hash
+      KICK_WEB_ACCOUNT_NAME: ${KICK_WEB_ACCOUNT_NAME:-}
+      KICK_WEB_ORIGIN: ${KICK_WEB_ORIGIN:-}
+      KICK_WEB_AUTH_DATABASE: /kick-data/auth.db
+    secrets:
+      - kick_api_token
+      - kick_web_password_hash
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - kick_web_auth:/kick-data
+    depends_on:
+      - worker
+    init: true
+
+  worker:
+    build:
+      context: .
+      target: worker
+    environment:
+      KICK_WORKER_BIND: 0.0.0.0
+      KICK_DATABASE: /kick-data/kick.db
+      KICK_VIRTUAL_URL: http://virtual:4312
+      KICK_API_TOKEN_FILE: /run/secrets/kick_api_token
+      KICK_BRIDGE_TOKEN_FILE: /run/secrets/kick_bridge_token
+      KICK_VIRTUAL_TOKEN_FILE: /run/secrets/kick_virtual_token
+      KICK_MODEL_PROVIDER: ${KICK_MODEL_PROVIDER:-compatible}
+      KICK_MODEL_BASE_URL: ${KICK_MODEL_BASE_URL:-}
+      KICK_MODEL: ${KICK_MODEL:?Set KICK_MODEL in .env}
+      KICK_MODEL_API_KEY_FILE: /run/secrets/kick_model_api_key
+      KICK_TELEGRAM_BOT_TOKEN_FILE: /run/secrets/kick_telegram_bot_token
+      KICK_TELEGRAM_OWNER_ID: ${KICK_TELEGRAM_OWNER_ID:-}
+    secrets:
+      - kick_api_token
+      - kick_bridge_token
+      - kick_virtual_token
+      - kick_model_api_key
+      - kick_telegram_bot_token
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - kick_state:/kick-data
+    depends_on:
+      - virtual
+    init: true
+
+  virtual:
+    build:
+      context: .
+      target: virtual
+    environment:
+      KICK_VIRTUAL_BIND: 0.0.0.0
+      KICK_VIRTUAL_TOKEN_FILE: /run/secrets/kick_virtual_token
+    secrets:
+      - kick_virtual_token
+    volumes:
+      - kick_virtual:/kick-data
+    shm_size: 1gb
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+
+volumes:
+  kick_web_auth:
+  kick_state:
+  kick_virtual:
+
+secrets:
+  kick_api_token:
+    environment: KICK_API_TOKEN
+  kick_bridge_token:
+    environment: KICK_BRIDGE_TOKEN
+  kick_virtual_token:
+    environment: KICK_VIRTUAL_TOKEN
+  kick_web_password_hash:
+    environment: KICK_WEB_PASSWORD_HASH
+  kick_model_api_key:
+    environment: KICK_MODEL_API_KEY
+  kick_telegram_bot_token:
+    environment: KICK_TELEGRAM_BOT_TOKEN

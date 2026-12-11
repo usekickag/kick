@@ -1,0 +1,96 @@
+name: Kick checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run build
+      - run: cargo test --locked --manifest-path bridge/Cargo.toml
+      - run: cargo build --locked --manifest-path bridge/Cargo.toml
+      - run: bun run test
+        env:
+          KICK_TEST_BRIDGE_BIN: ${{ github.workspace }}/${{ runner.os == 'Windows' && 'bridge/target/debug/kick-bridge.exe' || 'bridge/target/debug/kick-bridge' }}
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KICK_TEST_WEB_PASSWORD: kick-ci-fixture-password
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - run: |
+          printf 'KICK_WEB_PASSWORD=%s\n' "$KICK_TEST_WEB_PASSWORD" > .env
+          node scripts/configure.mjs
+          sed -i 's/^KICK_MODEL=$/KICK_MODEL=fixture/' .env
+          docker compose config --quiet
+          docker compose up --build --detach
+      - run: |
+          curl --retry 20 --retry-connrefused --retry-delay 2 --fail http://127.0.0.1:3000/api/kick/health
+          docker compose exec -T worker node --input-type=module - <<'JS'
+          import assert from "node:assert/strict";
+          import { randomUUID } from "node:crypto";
+          import { requiredSecret } from "./src/credentials.ts";
+          const api = "http://web:3000/api/kick/artifacts?path=smoke.txt";
+          const authorization = "Bearer " + requiredSecret("KICK_API_TOKEN");
+          const uploaded = await fetch(api, { method: "PUT", headers: { authorization }, body: "Kick smoke test" });
+          assert.equal(uploaded.status, 201);
+          const downloaded = await fetch(api, { headers: { authorization } });
+          assert.equal(await downloaded.text(), "Kick smoke test");
+          const tool = async (input) => fetch("http://virtual:4312/tool", {
+            method: "POST",
+            headers: { authorization: "Bearer " + requiredSecret("KICK_VIRTUAL_TOKEN"), "content-type": "application/json" },
+            body: JSON.stringify({ runId: randomUUID(), input }),
+          });
+          const virtual = await tool({ action: "navigate", url: "http://virtual:4312/health" });
+          assert.equal(virtual.status, 200, await virtual.clone().text());
+          assert.match((await virtual.json()).text, /"ok":true/);
+          const shell = await tool({ action: "shell", script: "cat smoke.txt" });
+          assert.equal(shell.status, 200, await shell.clone().text());
+          assert.equal((await shell.json()).stdout, "Kick smoke test");
+          JS
+          node --input-type=module - <<'JS'
+          import assert from "node:assert/strict";
+          const password = process.env.KICK_TEST_WEB_PASSWORD;
+          const origin = "http://127.0.0.1:3000";
+          const login = await fetch(origin + "/api/session", {
+            method: "POST",
+            headers: { origin, "content-type": "application/json" },
+            body: JSON.stringify({ password }),
+          });
+          assert.equal(login.status, 200);
+          const cookie = login.headers.get("set-cookie").split(";")[0];
+          const file = await fetch(origin + "/api/kick/artifacts?path=smoke.txt", { headers: { cookie } });
+          assert.equal(await file.text(), "Kick smoke test");
+          const logout = await fetch(origin + "/api/session", { method: "DELETE", headers: { origin, cookie } });
+          assert.equal(logout.status, 200);
+          const afterLogout = await fetch(origin + "/api/kick/personal", { headers: { cookie } });
+          assert.equal(afterLogout.status, 401);
+          JS
+      - if: failure()
+        run: docker compose logs --tail 60
+      - if: always()
+        run: docker compose down

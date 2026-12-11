@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.codex-attachments/
+.kick/
+.kick-npm-cache/
+**/node_modules/
+**/.next/
+**/next-env.d.ts
+**/*.tsbuildinfo
+**/target/

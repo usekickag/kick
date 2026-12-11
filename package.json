@@ -1,0 +1,21 @@
+{
+  "name": "kick",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "bun@1.4.5",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "configure": "node scripts/configure.mjs",
+    "start": "node scripts/restart.mjs --start",
+    "restart": "node scripts/restart.mjs",
+    "bridge": "node scripts/bridge.mjs",
+    "build": "bun run --filter '@kick/*' build",
+    "test": "bun run --filter '@kick/*' test"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "@kick/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/funnel-sans": "^5.3.1",
+    "@lisse/react": "^0.7.2",
+    "@scritto/react": "^0.1.0",
+    "@simplewebauthn/browser": "14",
+    "@simplewebauthn/server": "14",
+    "next": "^16.5.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
+    "remark-breaks": "^4.0.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.9.3"
+  }
+}

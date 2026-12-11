@@ -1,0 +1,722 @@
+.workspace {
+  --paper: #fff;
+  --surface: #f3f3f3;
+  --accent: #dbc9ff;
+  --accent-strong: #4d00ff;
+  --warning: #ffe8df;
+  --line: rgb(0 0 0 / 5%);
+  --frame-line: rgb(0 0 0 / 10%);
+  --muted: #6d6d6d;
+  --surface-wash: linear-gradient(180deg, #fff, #000);
+  --workspace-inset: 20px;
+  --composer-top-padding: 20px;
+  --composer-motion: 110ms;
+  --workspace-side: 16px;
+  box-sizing: border-box;
+  height: 100dvh;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  justify-items: center;
+  padding-inline: var(--workspace-side);
+  overflow: hidden;
+  background: linear-gradient(180deg, rgb(77 0 255 / 2%), transparent 14%), #fafafa;
+  color: #000;
+  font: 500 15px / 19px "Funnel Sans Variable", system-ui, sans-serif;
+}
+
+.workspace *, .workspace *::before, .workspace *::after {
+  box-sizing: border-box;
+}
+
+.workspace button, .workspace textarea, .workspace input {
+  font: inherit;
+}
+
+.workspace :is(button, a):focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -3px;
+}
+
+.icon {
+  display: block;
+  width: 19px;
+  height: 19px;
+  flex: 0 0 19px;
+  background: currentColor;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+
+.navigation, .composerBar {
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  background: var(--paper);
+  border: 1px dashed var(--frame-line);
+  box-shadow: inset 0 -1px rgb(0 0 0 / 5%);
+}
+
+.navigationPosition {
+  position: absolute;
+  inset: var(--workspace-inset) 0 auto;
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  padding-inline: 12px;
+  pointer-events: none;
+}
+
+.navigation {
+  gap: 10px;
+  max-width: 100%;
+  pointer-events: auto;
+}
+
+.tabs {
+  --tab-icon-space: 23px;
+  --tab-move-duration: 280ms;
+  --tab-switch-easing: cubic-bezier(0.337, 0.723, 0.064, 1);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tab, .control, .model, .attachment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tab, .control, .attachment, .retry, .profile {
+  cursor: pointer;
+}
+
+.tab:hover:not([aria-current="page"]), .control:hover:not(:disabled), .attachment:hover:not(:disabled) {
+  background-color: var(--surface);
+}
+
+.tabLeading {
+  flex: 0 0 auto;
+  width: 0;
+  overflow: clip;
+  transition: width var(--tab-move-duration) var(--tab-switch-easing);
+}
+
+.tab[aria-current="page"] .tabLeading {
+  width: var(--tab-icon-space);
+}
+
+.tabIcon {
+  display: block;
+  width: 19px;
+  margin-inline-start: 1px;
+  color: var(--muted);
+  opacity: 0;
+  transform: scale(0.55);
+  transition: transform var(--tab-move-duration) var(--tab-switch-easing), opacity 220ms var(--tab-switch-easing),
+    color 320ms var(--tab-switch-easing);
+}
+
+.tab[aria-current="page"] .tabIcon {
+  color: inherit;
+  opacity: 1;
+  transform: scale(1);
+}
+
+.pillPosition {
+  position: absolute;
+  left: 0;
+  inset-block: 0;
+  pointer-events: none;
+  transition: transform var(--tab-move-duration) var(--tab-switch-easing),
+    width var(--tab-move-duration) var(--tab-switch-easing);
+}
+
+.pill {
+  height: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface-wash), var(--accent);
+  background-blend-mode: soft-light;
+  box-shadow: inset 0 -2px 4px rgb(255 255 255 / 50%);
+  transition: background-color 320ms var(--tab-switch-easing);
+}
+
+.pill[data-tab="teams"] {
+  background-color: #a7f2b5;
+}
+
+.pill[data-tab="saves"] {
+  background-color: #fbd6ac;
+}
+
+.tab {
+  position: relative;
+  gap: 0;
+}
+
+.tabView {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  justify-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.profile {
+  display: block;
+  flex: 0 0 39px;
+  width: 39px;
+  height: 39px;
+  background: white url("/figma/profile.png") center / cover;
+}
+
+@property --controls-mask-strength {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.transcript {
+  --controls-mask-strength: 0;
+  --composer-clearance: calc(var(--workspace-inset) + 112px);
+  --controls-top: calc(100% - var(--composer-clearance) + var(--composer-top-padding));
+  width: 100%;
+  min-width: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable both-edges;
+  scroll-padding-block-start: calc(var(--workspace-inset) + 60px);
+  scroll-padding-block-end: var(--composer-clearance);
+  mask-image: linear-gradient(to bottom,
+    #000 calc(100% - var(--composer-clearance)),
+    rgb(0 0 0 / calc(1 - var(--controls-mask-strength))) var(--controls-top));
+  transition: --controls-mask-strength var(--composer-motion) ease-in;
+}
+
+.transcript[data-controls-visible] {
+  --controls-mask-strength: 0.95;
+}
+
+.messages {
+  width: min(100%, 754px);
+  min-height: 100%;
+  margin-inline: auto;
+  padding-block-start: calc(var(--workspace-inset) + 60px);
+  padding-block-end: var(--composer-clearance);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 29px;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.group[data-role="user"] {
+  align-items: flex-end;
+}
+
+.bubblePosition, .retry {
+  max-width: min(100%, 564px);
+}
+
+.bubblePosition {
+  position: relative;
+}
+
+.bubblePosition[data-enter] {
+  animation: message-in 180ms ease-out both;
+}
+
+@keyframes message-in {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.bubble, .retry {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-wash), var(--surface);
+  background-blend-mode: soft-light;
+  box-shadow: inset 0 -2px 4px rgb(255 255 255 / 50%);
+  color: inherit;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.group[data-role="user"] .bubble {
+  background-color: var(--accent);
+}
+
+.bubble a {
+  color: var(--accent-strong);
+}
+
+.markdown {
+  white-space: normal;
+}
+
+.markdown :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, .markdownTable, hr) {
+  margin: 0 0 0.7em;
+}
+
+.markdown :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, .markdownTable, hr):last-child {
+  margin-bottom: 0;
+}
+
+.markdown :where(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.05em;
+  line-height: inherit;
+}
+
+.markdown :where(ol, ul) {
+  padding-inline-start: 1.45em;
+}
+
+.markdown blockquote {
+  padding-inline-start: 0.7em;
+  border-inline-start: 2px solid var(--frame-line);
+}
+
+.markdown code {
+  font-size: 0.9em;
+  font-family: ui-monospace, monospace;
+  background: var(--line);
+}
+
+.markdown :where(pre, .markdownTable) {
+  overflow: auto;
+}
+
+.markdown pre {
+  padding: 8px;
+  background: var(--line);
+  overflow-wrap: normal;
+  white-space: pre;
+}
+
+.markdown pre code {
+  background: transparent;
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown :where(td, th) {
+  padding: 3px 8px;
+  border: 1px solid var(--frame-line);
+}
+
+.retry {
+  background-color: var(--warning);
+  color: #ff6200;
+}
+
+.retry span {
+  text-decoration: underline;
+}
+
+@property --composer-fade-opacity {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0.65;
+}
+
+.composerPosition {
+  --composer-fade-opacity: 0.65;
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  padding: var(--composer-top-padding) var(--workspace-side) var(--workspace-inset);
+  background: linear-gradient(to bottom, rgb(255 255 255 / 0%),
+    rgb(255 255 255 / calc(var(--composer-fade-opacity) * 0.6)) 40%,
+    rgb(255 255 255 / var(--composer-fade-opacity)) 65%);
+  transition: --composer-fade-opacity var(--composer-motion) ease-in;
+  pointer-events: none;
+}
+
+.composerPosition[data-controls-visible] {
+  --composer-fade-opacity: 0.95;
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(100%, 561px);
+  min-width: 0;
+  pointer-events: auto;
+}
+
+.controls, .options {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.controls {
+  justify-content: space-between;
+  gap: 4px;
+  position: relative;
+}
+
+.controls {
+  transition: opacity var(--composer-motion) ease-in, transform var(--composer-motion) ease-in,
+    visibility var(--composer-motion);
+}
+
+.controls[data-hidden], .pickerPosition:not([data-open]) {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.controls[data-hidden] {
+  transform: translateY(9px);
+}
+
+.iconControl {
+  padding-inline: 10px;
+}
+
+.control:disabled, .attachment:disabled {
+  color: #8a8a8a;
+  cursor: default;
+}
+
+.model {
+  justify-content: start;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.model span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.modelControl {
+  min-width: 0;
+}
+
+.modelControl .model {
+  max-width: 100%;
+}
+
+.composerBar {
+  gap: 3px;
+}
+
+.attachment {
+  flex: 0 0 41px;
+  height: 41px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.input {
+  field-sizing: content;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 41px;
+  max-height: 117px;
+  padding: 10px 14px;
+  resize: none;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.input::placeholder {
+  color: var(--muted);
+}
+
+.input:focus {
+  outline: none;
+  caret-color: var(--accent-strong);
+}
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.attachments .control {
+  max-width: 100%;
+  overflow: hidden;
+  display: block;
+  text-overflow: ellipsis;
+  background: var(--surface);
+}
+
+.mode {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.mode .control, .iconControl, .working {
+  color: var(--muted);
+}
+
+.mode .control[data-direct]:not(:disabled) {
+  color: var(--accent-strong);
+}
+
+.mode [data-direct] {
+  background: rgb(77 0 255 / 5%);
+  color: var(--accent-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.pickerPosition {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  z-index: 1;
+  transition: opacity var(--composer-motion) ease-in, visibility var(--composer-motion);
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 262px;
+  padding: 10px;
+  border: 1px solid var(--frame-line);
+  background: var(--paper);
+  box-shadow: inset 0 -1px rgb(0 0 0 / 5%);
+}
+
+.modelPickerPosition {
+  width: min(100%, 340px);
+}
+
+.modelPicker {
+  width: 100%;
+}
+
+.modelEntry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 41px;
+  gap: 10px;
+  width: 100%;
+}
+
+.modelEntry input, .modelApply {
+  height: 41px;
+  color: inherit;
+}
+
+.modelEntry input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--frame-line);
+  background: var(--paper);
+  box-shadow: inset 0 -1px rgb(0 0 0 / 5%);
+  outline-color: rgb(77 0 255 / 5%);
+  outline-offset: -3px;
+}
+
+.modelApply {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--surface-wash), var(--accent);
+  background-blend-mode: soft-light;
+  cursor: pointer;
+}
+
+.modelApply:disabled {
+  cursor: default;
+}
+
+.muted, .pickerNotice, .finishing {
+  color: var(--muted);
+}
+
+.pickerNotice, .finishing {
+  font-size: 13px;
+}
+
+.finishing {
+  position: absolute;
+  bottom: 100%;
+  left: 14px;
+  width: max-content;
+}
+
+.slider {
+  position: relative;
+  width: 100%;
+  height: 32px;
+}
+
+.track {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  pointer-events: none;
+}
+
+.rail, .fill {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  height: 28px;
+  width: 100%;
+  border: 1px solid var(--line);
+}
+
+.rail {
+  background: rgb(0 0 0 / 2%);
+}
+
+.fill {
+  width: calc(32px + (100% - 32px) * var(--position));
+  background: var(--surface-wash), #c7acff;
+  background-blend-mode: soft-light;
+  box-shadow: inset 0 -2px 4px rgb(255 255 255 / 50%);
+}
+
+.slider:not([data-adjusting]) .fill {
+  transition: width 120ms linear;
+}
+
+.slider[data-adjusting] .thumb {
+  --thumb-slide-duration: 0ms;
+}
+
+.markers {
+  position: absolute;
+  inset: 12px 12px auto;
+  display: flex;
+  justify-content: space-between;
+}
+
+.markers span, .thumb span {
+  display: block;
+  width: 8px;
+  height: 8px;
+  background: var(--line);
+}
+
+.thumb {
+  position: absolute;
+  left: calc((100% - 32px) * var(--position));
+  width: 32px;
+  height: 32px;
+  display: grid;
+  padding: 1px;
+  background: linear-gradient(var(--frame-line), var(--frame-line)), var(--paper);
+  scale: 1;
+  transition: left var(--thumb-slide-duration, 120ms) linear, scale var(--composer-motion) ease-out;
+}
+
+.slider[data-dragging] .thumb {
+  scale: 1.1;
+}
+
+.thumbFace {
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+}
+
+.slider input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.slider[data-dragging] input,
+.slider input:active {
+  cursor: grabbing;
+}
+
+.slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 32px;
+  height: 32px;
+}
+
+.slider input::-moz-range-thumb {
+  width: 32px;
+  height: 32px;
+  border: 0;
+}
+
+.slider:has(input:focus-visible) {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+  .workspace {
+    --workspace-inset: 14px;
+    --composer-top-padding: 14px;
+    --workspace-side: 12px;
+  }
+
+  .bubblePosition, .retry {
+    max-width: 92%;
+  }
+
+  .model {
+    padding-inline: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pillPosition, .pill, .tabLeading, .tabIcon, .transcript, .composerPosition, .controls, .pickerPosition,
+  .slider:not([data-adjusting]) .fill, .thumb {
+    transition: none;
+  }
+
+  .bubblePosition[data-enter] {
+    animation: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .retry {
+    color: #913500;
+  }
+}
