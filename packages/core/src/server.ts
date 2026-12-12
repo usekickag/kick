@@ -4,13 +4,19 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
 import { z } from "zod";
+import { bridgeAuthentication } from "./bridge-auth.ts";
 import type { Db } from "./database.ts";
 import {
   agentConversation, conversation, createTeamAgent, personalConversation, requestStop, searchMessages, snapshot, submit, submitToProject,
 } from "./chat.ts";
 import { personalAgentId } from "./database.ts";
-import { claimCommand, directStatus, getCommandResult, hello, newGrant, reportCommand, revokeGrant } from "./direct.ts";
-import { errorResponse, HttpError, readBody, readJson, requireBearer, send } from "./http.ts";
+import {
+  bridgeOnline, claimCommand, closeBrowserDirect, directStatus, getCommandResult, hello, newGrant,
+  renewBrowserDirect, reportCommand, revokeGrant,
+} from "./direct.ts";
+import type { BrowserSession } from "./direct.ts";
+import { secret } from "./credentials.ts";
+import { errorResponse, hasBearer, HttpError, readBody, readJson, requireBearer, send } from "./http.ts";
 import { getSkill, saveMemory, saveSkill } from "./knowledge.ts";
 import type { ModelInfo, ModelSelection } from "./model.ts";
 import { addToProject, createProject, project, projectMembers, setOrchestrator } from "./projects.ts";
@@ -33,7 +39,11 @@ const scheduleInput = z.object({
 });
 
 async function input<T>(req: IncomingMessage, schema: z.ZodType<T>) {
-  const parsed = schema.safeParse(await readJson(req));
+  return checked(await readJson(req), schema);
+}
+
+function checked<T>(body: unknown, schema: z.ZodType<T>) {
+  const parsed = schema.safeParse(body);
   if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Invalid request");
   return parsed.data;
 }
@@ -90,11 +100,17 @@ function sse(db: Db, room: string, cursor: number, res: ServerResponse) {
 
 type Dependencies = {
   db: Db; virtual: VirtualClient; apiToken: string; bridgeToken: string;
+  browserToken?: string;
   model?: ModelInfo;
   models?: ModelSelection;
 };
 
-export function app({ db, virtual, apiToken, bridgeToken, model, models }: Dependencies) {
+export function app({ db, virtual, apiToken, bridgeToken, browserToken = secret("KICK_BROWSER_TOKEN"), model, models }: Dependencies) {
+  if (browserToken && (browserToken.length < 24 || browserToken === apiToken || browserToken === bridgeToken)) {
+    throw new Error("KICK_BROWSER_TOKEN must be at least 24 characters and distinct from other service tokens");
+  }
+  const signedOut = new Map<string, number>();
+  const authenticateBridge = bridgeAuthentication(bridgeToken);
   return createServer((req, res) => void (async () => {
     const url = new URL(req.url ?? "/", "http://kick");
     let segments: string[];
@@ -106,39 +122,70 @@ export function app({ db, virtual, apiToken, bridgeToken, model, models }: Depen
     }
     const method = req.method;
     if (method === "GET" && url.pathname === "/health") {
-      send(res, 200, { ok: true, service: "Kick worker" });
+      send(res, 200, { ok: true, service: "Kick worker", bridgeOnline: bridgeOnline(db) });
       return;
     }
-    requireBearer(req, area === "bridge" ? bridgeToken : apiToken);
-    if (area === "bridge" && method === "POST") {
-      if (key === "hello") {
-        const info = await input(req, z.object({
-          platform: z.enum(["windows", "macos", "linux"]),
-          shell: z.string().min(1).max(200), cwd: z.string().min(1).max(1000),
-        }));
-        const session = randomUUID();
-        hello(db, { ...info, session });
-        send(res, 200, { session });
-        return;
+    if (area === "bridge") {
+      if (method !== "POST" || segments.length !== 2 || !["hello", "claim", "report"].includes(key)) {
+        throw new HttpError(404, "Unknown bridge route");
       }
-      if (key === "claim") {
-        const body = await input(req, z.object({ session: id, ready: z.boolean() }));
-        send(res, 200, claimCommand(db, body.session, body.ready));
-        return;
+      const peer = await authenticateBridge(req, res, key);
+      try {
+        const message = peer.json();
+        if (key === "hello") {
+          const info = checked(message, z.object({
+            platform: z.enum(["windows", "macos", "linux"]),
+            shell: z.string().min(1).max(200), cwd: z.string().min(1).max(1000),
+          }));
+          const session = randomUUID();
+          hello(db, { ...info, session });
+          peer.send(200, { session });
+        } else if (key === "claim") {
+          const body = checked(message, z.object({ session: id, ready: z.boolean() }));
+          peer.send(200, claimCommand(db, body.session, body.ready));
+        } else {
+          const body = checked(message, z.object({
+            session: id, id: z.string().min(1).max(400),
+            status: z.enum(["running", "completed", "rejected"]),
+            result: z.object({
+              stdout: z.string().max(65_536), stderr: z.string().max(65_536),
+              exitCode: z.int().nullable(), error: z.string().max(2000).optional(),
+            }).optional(),
+          }));
+          reportCommand(db, body.session, body.id, body.status, body.result);
+          peer.send(200, { ok: true });
+        }
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error;
+        peer.send(error.status, { error: error.message });
       }
-      if (key === "report") {
-        const body = await input(req, z.object({
-          session: id, id: z.string().min(1).max(400),
-          status: z.enum(["running", "completed", "rejected"]),
-          result: z.object({
-            stdout: z.string().max(65_536), stderr: z.string().max(65_536),
-            exitCode: z.int().nullable(), error: z.string().max(2000).optional(),
-          }).optional(),
-        }));
-        reportCommand(db, body.session, body.id, body.status, body.result);
+      return;
+    }
+    let browser: BrowserSession | undefined;
+    if (browserToken && hasBearer(req, browserToken)) {
+      const sessionId = id.safeParse(req.headers["x-kick-browser-session"]);
+      const expiresAt = Number(req.headers["x-kick-browser-expires"]);
+      const now = db.clock();
+      if (!sessionId.success || !Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt - now > 12 * 60 * 60_000) {
+        throw new HttpError(401, "A valid browser session is required");
+      }
+      for (const [endedId, deadline] of signedOut) {
+        if (deadline <= now) signedOut.delete(endedId);
+      }
+      if (area === "browser-session" && segments.length === 1 && method === "DELETE") {
+        signedOut.set(sessionId.data, expiresAt);
+        closeBrowserDirect(db, { id: sessionId.data, expiresAt });
         send(res, 200, { ok: true });
         return;
       }
+      if (signedOut.has(sessionId.data)) throw new HttpError(401, "This browser session ended");
+      browser = { id: sessionId.data, expiresAt };
+      if (area === "browser-session" && segments.length === 1 && method === "POST") {
+        send(res, 200, { active: renewBrowserDirect(db, browser) });
+        return;
+      }
+    } else {
+      requireBearer(req, apiToken);
     }
     if (area === "model" && !key && method === "PATCH") {
       if (!models) throw new HttpError(409, "Model selection is unavailable.");
@@ -177,7 +224,7 @@ export function app({ db, virtual, apiToken, bridgeToken, model, models }: Depen
       }
       if (key && action === "messages" && method === "POST") {
         const message = await input(req, messageInput);
-        send(res, 202, submitToProject(db, key, message));
+        send(res, 202, submitToProject(db, key, message, browser?.id));
         return;
       }
       if (key && action === "agents" && method === "GET") {
@@ -235,7 +282,7 @@ export function app({ db, virtual, apiToken, bridgeToken, model, models }: Depen
       }
       if (key && action === "messages" && method === "POST") {
         const message = await input(req, messageInput);
-        send(res, 202, submit(db, key, message));
+        send(res, 202, submit(db, key, message, browser?.id));
         return;
       }
       if (key && (action === "events" || action === "activity") && method === "GET") {
@@ -247,25 +294,30 @@ export function app({ db, virtual, apiToken, bridgeToken, model, models }: Depen
         return;
       }
       if (key && action === "direct" && method === "GET") {
-        send(res, 200, directStatus(db, key));
+        if (!browser) throw new HttpError(403, "Direct requires a signed-in browser session");
+        send(res, 200, directStatus(db, key, browser));
         return;
       }
       if (key && action === "direct" && method === "POST") {
+        if (!browser) throw new HttpError(403, "Direct requires a signed-in browser session");
         const duration = await input(req, z.union([
           z.object({ seconds: z.int().min(1).max(3600) }),
           z.object({ minutes: z.union([z.literal(10), z.literal(30), z.literal(60)]) }),
         ]));
-        send(res, 201, newGrant(db, key, "seconds" in duration ? duration.seconds / 60 : duration.minutes));
+        if (signedOut.has(browser.id)) throw new HttpError(401, "This browser session ended");
+        send(res, 201, newGrant(db, key, "seconds" in duration ? duration.seconds / 60 : duration.minutes, browser));
         return;
       }
     }
     if (area === "direct" && key && method === "DELETE") {
-      revokeGrant(db, key);
+      if (!browser) throw new HttpError(403, "Direct requires a signed-in browser session");
+      revokeGrant(db, key, browser);
       send(res, 200, { ok: true });
       return;
     }
     if (area === "direct" && key === "commands" && action && method === "GET") {
-      send(res, 200, getCommandResult(db, action));
+      if (!browser) throw new HttpError(403, "Direct requires a signed-in browser session");
+      send(res, 200, getCommandResult(db, action, browser));
       return;
     }
     if (area === "runs" && key && action === "stop" && method === "POST") {

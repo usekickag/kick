@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { secret } from "../../../packages/core/src/credentials.ts";
 import { maxPasswordRequestBytes, parsePasswordHash } from "./password.mts";
 
@@ -6,7 +6,10 @@ const cookieName = "kick_session";
 const sessionSeconds = 12 * 60 * 60;
 const sessionLimit = 64;
 
-type Session = { expiresAt: number; configKey: string; abort: AbortController };
+type Session = {
+  id: string; expiresAt: number; configKey: string; abort: AbortController;
+  closeDirect?: () => Promise<void>; directTimer?: ReturnType<typeof setInterval>;
+};
 // App Router can load the login and proxy handlers in separate bundles in the same process.
 const web = globalThis as typeof globalThis & { kickBrowserSessions?: Map<string, Session> };
 const sessions = web.kickBrowserSessions ??= new Map<string, Session>();
@@ -73,12 +76,45 @@ function sessionId(request: Request) {
 function revoke(id: string) {
   const session = sessions.get(id);
   sessions.delete(id);
+  clearInterval(session?.directTimer);
   session?.abort.abort();
+  return session?.closeDirect?.();
+}
+
+export function trackDirect(session: Session, upstream: URL, headers: HeadersInit) {
+  const endpoint = new URL("/browser-session", upstream);
+  const update = (method: "POST" | "DELETE") => fetch(endpoint, {
+    method, headers, redirect: "error", signal: AbortSignal.timeout(2000),
+  }).catch(() => undefined);
+
+  // Register before forwarding a grant so sign-out can also cancel an in-flight grant request.
+  session.closeDirect = async () => {
+    const response = await update("DELETE");
+    await response?.body?.cancel().catch(() => {});
+  };
+
+  return () => {
+    if (session.abort.signal.aborted) return;
+    clearInterval(session.directTimer);
+    const timer = setInterval(async () => {
+      if (session.expiresAt <= Date.now() || credentials()?.configKey !== session.configKey) {
+        clearInterval(timer);
+        session.abort.abort();
+        await session.closeDirect?.();
+        return;
+      }
+      const response = await update("POST");
+      const result = await response?.json().catch(() => undefined) as { active?: boolean } | undefined;
+      if (result?.active === false) clearInterval(timer);
+    }, 5000);
+    timer.unref();
+    session.directTimer = timer;
+  };
 }
 
 export function endSession(request: Request) {
   const id = sessionId(request);
-  if (id) revoke(id);
+  if (id) return revoke(id);
 }
 
 export function startSession(request: Request, configKey: string) {
@@ -91,7 +127,7 @@ export function startSession(request: Request, configKey: string) {
   if (sessions.size >= sessionLimit && oldest) revoke(oldest);
   const value = randomBytes(32).toString("base64url");
   sessions.set(digest(value).toString("hex"), {
-    expiresAt: now + sessionSeconds * 1000, configKey, abort: new AbortController(),
+    id: randomUUID(), expiresAt: now + sessionSeconds * 1000, configKey, abort: new AbortController(),
   });
   return value;
 }
@@ -100,7 +136,7 @@ export function activeSession(request: Request, configKey: string) {
   const id = sessionId(request);
   if (!id) return undefined;
   const session = sessions.get(id);
-  if (session && (session.expiresAt <= Date.now() || session.configKey !== configKey)) {
+  if (session && (session.abort.signal.aborted || session.expiresAt <= Date.now() || session.configKey !== configKey)) {
     revoke(id);
     return undefined;
   }

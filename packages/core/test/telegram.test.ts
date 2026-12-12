@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
+import { createHmac, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import test from "node:test";
 import { addMessage, claimRun, personalConversation, snapshot, submit } from "../src/chat.ts";
 import { Db } from "../src/database.ts";
+import { availableGrant, claimCommand, getCommandResult, hello, newGrant, queueHostCommand } from "../src/direct.ts";
 import { saveMemory } from "../src/knowledge.ts";
 import type { ModelDriver } from "../src/model.ts";
+import { Runner } from "../src/runner.ts";
 import { TelegramChannel } from "../src/telegram.ts";
 import type { TelegramApi } from "../src/telegram-api.ts";
+import { VirtualClient } from "../src/tools.ts";
 
 type Call = { method: string; fields: Record<string, unknown> };
 const owner = 42;
@@ -19,6 +23,7 @@ function fixture(model: ModelDriver, clock = Date.now) {
   const api: TelegramApi = {
     async call<T>(method: string, body: object) {
       calls.push({ method, fields: body as Record<string, unknown> });
+      if (method === "sendMessage") return { message_id: 1000 + calls.length } as T;
       return true as T;
     },
   };
@@ -54,7 +59,7 @@ test("latest Telegram settings enable the inline menu and only a selected result
   assert.equal(menu.is_personal, true);
   assert.equal(menu.cache_time, 0);
   const options = menu.results as { id: string; title: string; input_message_content: object; reply_markup: object }[];
-  assert.deepEqual(options.map((item) => item.title), ["Personalized", "Unpersonalized"]);
+  assert.deepEqual(options.map((item) => item.title), ["Unpersonalized"]);
   assert.doesNotMatch(JSON.stringify(options), /violet/);
   assert.equal(contexts.length, 0);
 
@@ -68,29 +73,31 @@ test("latest Telegram settings enable the inline menu and only a selected result
     update_id: 4,
     chosen_inline_result: { inline_message_id: "mismatched", from: { id: owner }, query: "changed", result_id: options[0].id },
   });
+  const legacySignature = createHmac("sha256", channel.inline.secret)
+    .update(JSON.stringify([owner, "personalized", query])).digest("base64url");
+  await channel.handle({
+    update_id: 5, chosen_inline_result: {
+      inline_message_id: "legacy", from: { id: owner }, query, result_id: "p." + legacySignature,
+    },
+  });
   assert.equal(db.all("SELECT * FROM telegram_inline").length, 0);
 
-  for (const [index, option] of options.entries()) {
-    const event = {
-      update_id: 5 + index, chosen_inline_result: {
-        inline_message_id: "sent-" + index, from: { id: owner }, query, result_id: option.id,
-      },
-    };
-    await channel.handle(event);
-    await channel.handle(event);
-    await drain(channel, index + 1);
-  }
-  assert.equal(contexts.length, 2);
-  assert.match(contexts[0].system, /violet example/);
-  assert.match(contexts[0].system, /Default to lowercase in casual prose/);
-  assert.doesNotMatch(contexts[1].system, /violet|Saved memory/);
-  assert.doesNotMatch(contexts[1].system, /Default to lowercase/);
-  for (const context of contexts) {
-    assert.deepEqual(context.messages, [{ role: "user", content: query }]);
-    assert.deepEqual(context.tools, {});
-  }
+  const event = { update_id: 6, chosen_inline_result: {
+    inline_message_id: "sent", from: { id: owner }, query, result_id: options[0].id,
+  } };
+  await channel.handle(event);
+  await channel.handle(event);
+  db.run("INSERT INTO telegram_inline VALUES (?, 'pending-legacy', 'personalized', ?, 'ready', ?, 0)",
+    channel.bot, query, preferences);
+  channel.inline.recover();
+  await drain(channel, 2);
+  assert.equal(contexts.length, 1);
+  assert.doesNotMatch(contexts[0].system, /violet|Saved memory|Default to lowercase/);
+  assert.deepEqual(contexts[0].messages, [{ role: "user", content: query }]);
+  assert.deepEqual(contexts[0].tools, {});
   assert.deepEqual(calls.filter((call) => call.method === "editMessageText").map((call) => call.fields.inline_message_id),
-    ["sent-0", "sent-1"]);
+    ["pending-legacy", "sent"]);
+  assert.doesNotMatch(JSON.stringify(calls), /violet/);
   assert.deepEqual(db.all<{ query: string; answer: string | null }>("SELECT query, answer FROM telegram_inline ORDER BY message_id")
     .map((row) => ({ ...row })), [{ query: "", answer: null }, { query: "", answer: null }]);
   db.raw.close();
@@ -107,7 +114,7 @@ test("only the owner can cancel an inline answer and cancellation survives deliv
   await channel.handle({
     update_id: 1,
     chosen_inline_result: {
-      inline_message_id: "sent", from: { id: owner }, query, result_id: channel.inline.resultId("unpersonalized", query),
+      inline_message_id: "sent", from: { id: owner }, query, result_id: channel.inline.resultId(query),
     },
   });
   channel.inline.tick();
@@ -162,10 +169,10 @@ test("Telegram private topics route Kick steering, rich replies, and draft stop 
   db.raw.close();
 });
 
-test("regular Telegram shares Kick’s web chat without publishing earlier web replies", async () => {
+test("Telegram steers the active browser run and delivers only replies after its first message", async () => {
   const { db, calls, channel } = fixture(async () => ({ text: "", calls: [], messages: [] }));
   const chat = personalConversation(db);
-  const web = submit(db, chat.id, { id: "web-message", text: "Make a report.", mode: "steer" });
+  const web = submit(db, chat.id, { id: "web-message", text: "Make a report.", mode: "steer" }, randomUUID());
   const run = claimRun(db)!;
   assert.equal(run.id, web.runId);
   addMessage(db, run, "assistant", "progress", "Web update.");
@@ -189,4 +196,78 @@ test("regular Telegram shares Kick’s web chat without publishing earlier web r
     fields: { chat_id: owner, rich_message: { markdown: "Shared result.", skip_entity_detection: true } },
   }]);
   db.raw.close();
+});
+
+test("Telegram confirms steering before revoking Direct on the shared browser run", async (t) => {
+  const { db, calls, channel } = fixture(async () => ({ text: "", calls: [], messages: [] }));
+  t.after(() => db.raw.close());
+  const room = personalConversation(db);
+  const browser = { id: randomUUID(), expiresAt: db.clock() + 60_000 };
+  const host = { session: randomUUID(), platform: "windows" as const, shell: "powershell", cwd: "C:\\work" };
+  hello(db, host);
+  submit(db, room.id, { id: "browser", text: "Make a report.", mode: "steer" }, browser.id);
+  const run = claimRun(db)!;
+  const grant = newGrant(db, room.id, 1, browser);
+  queueHostCommand(db, run, "pending-command", "Write-Output 'test'", null);
+
+  async function sendSteering(messageId: number, text: string) {
+    const update = { update_id: messageId, message: {
+      chat: privateChat, from: { id: owner }, message_thread_id: 9, message_id: messageId, text,
+    } };
+    const before = calls.length;
+    await channel.handle(update);
+    await channel.handle(update);
+    assert.equal(calls.length, before + 1);
+    assert.equal(calls[before].method, "sendMessage");
+    assert.equal(calls[before].fields.message_thread_id, 9);
+    assert.deepEqual(calls[before].fields.reply_parameters, { message_id: messageId, allow_sending_without_reply: true });
+    assert.match(String(calls[before].fields.text), /Direct access will be revoked\. Continue\?/);
+    const [buttons] = (calls[before].fields.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard;
+    assert.deepEqual(buttons.map(({ text }) => text), ["Yes", "No"]);
+    return async (yes: boolean, user = owner) => channel.handle({ update_id: messageId + 100, callback_query: {
+      id: "callback-" + messageId, from: { id: user }, data: buttons[yes ? 0 : 1].callback_data,
+      message: { chat: privateChat, message_thread_id: 9, message_id: 1001 + before },
+    } });
+  }
+
+  const rejected = await sendSteering(1, "Use bullet points.");
+  assert.equal(snapshot(db, room.id).messages.length, 1);
+  assert.equal(availableGrant(db, run)?.id, grant.id);
+  await rejected(false);
+  assert.match(String(calls.at(-1)?.fields.text), /Steering canceled/);
+  await rejected(true);
+  assert.equal(snapshot(db, room.id).messages.length, 1);
+  assert.equal(availableGrant(db, run)?.id, grant.id);
+
+  const stale = await sendSteering(2, "Try a different outline.");
+  const replacement = newGrant(db, room.id, 1, browser);
+  await stale(true);
+  assert.match(String(calls.at(-1)?.fields.text), /Direct grant changed/);
+  assert.equal(availableGrant(db, run)?.id, replacement.id);
+  assert.equal(snapshot(db, room.id).messages.length, 1);
+
+  queueHostCommand(db, run, "replacement-command", "Write-Output 'test'", null);
+  const accepted = await sendSteering(3, "Keep it concise.");
+  const second = await sendSteering(4, "Include the summary.");
+  await accepted(true, 8);
+  assert.equal(availableGrant(db, run)?.id, replacement.id);
+  await accepted(true);
+  await accepted(true);
+  assert.match(String(calls.at(-1)?.fields.text), /Direct is off/);
+  assert.equal(availableGrant(db, run), undefined);
+  assert.equal(getCommandResult(db, "pending-command").status, "rejected");
+  assert.equal(claimCommand(db, host.session, true).command, null);
+  assert.equal(getCommandResult(db, "replacement-command").status, "rejected");
+  assert.equal(channel.route(run.id)?.thread, 9);
+  await second(true);
+
+  await new Runner(db, async ({ messages, tools }) => {
+    assert.match(JSON.stringify(messages), /Keep it concise/);
+    assert.match(JSON.stringify(messages), /Include the summary/);
+    assert.doesNotMatch(JSON.stringify(messages), /bullet points|different outline/);
+    assert(!("direct_shell" in tools));
+    return { text: "Shared result.", calls: [], messages: [] };
+  }, new VirtualClient("http://unused", "", false)).perform(run, new AbortController().signal);
+  assert.equal(db.get<{ status: string }>("SELECT status FROM runs WHERE id = ?", run.id)?.status, "completed");
+  assert.equal(db.all("SELECT id FROM runs").length, 1);
 });

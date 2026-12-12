@@ -1,7 +1,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, open, readFile, readlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readlink, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 export async function httpReady(url) {
@@ -77,8 +77,14 @@ export async function startDirect(root, settings, webAddress, until) {
   const release = join(root, "bridge", "target", "release", file);
   const pidFile = join(root, ".kick", "direct-bridge.pid");
   if (!(await runningBridge(pidFile, [debug, release]))) {
-    const binary = [debug, release].find((path) => existsSync(path)) ?? debug;
-    if (!existsSync(binary)) {
+    const sources = await Promise.all(["Cargo.toml", "Cargo.lock", "src/main.rs"].map((path) => stat(join(root, "bridge", path))));
+    const sourceChanged = Math.max(...sources.map((item) => item.mtimeMs));
+    const candidates = await Promise.all([debug, release].map(async (path) => ({
+      path, changed: (await stat(path).catch(() => undefined))?.mtimeMs ?? 0,
+    })));
+    const current = candidates.find(({ changed }) => changed >= sourceChanged);
+    const binary = current?.path ?? debug;
+    if (!current) {
       const build = spawnSync("cargo", ["build", "--locked", "--manifest-path", join(root, "bridge", "Cargo.toml")], { cwd: root, stdio: "inherit" });
       if (build.error?.code === "ENOENT") throw new Error("Install Rust and add cargo to your PATH to start Direct.");
       if (build.error || build.status !== 0 || !existsSync(binary)) throw new Error("The Direct bridge could not be built.");
@@ -90,13 +96,10 @@ export async function startDirect(root, settings, webAddress, until) {
     await writeFile(pidFile, `${child.pid}\n`);
   }
 
-  const apiToken = process.env.KICK_API_TOKEN ?? settings.KICK_API_TOKEN;
-  if (!apiToken) throw new Error("Run bun run configure to set up the Kick API token.");
   await until(async () => {
-    const response = await fetch(`${webAddress}/api/kick/personal/direct`, {
-      headers: { authorization: `Bearer ${apiToken}` },
+    const response = await fetch(`${webAddress}/api/kick/health`, {
       signal: AbortSignal.timeout(1_000), redirect: "error",
     }).catch(() => undefined);
-    return response?.ok && (await response.json()).online === true;
+    return response?.ok && (await response.json()).bridgeOnline === true;
   }, 8_000, "Direct did not connect. Check .kick/direct-bridge.log.");
 }

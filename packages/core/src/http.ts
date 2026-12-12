@@ -35,11 +35,13 @@ export function errorResponse(res: ServerResponse, error: unknown) {
 }
 
 export function requireBearer(req: IncomingMessage, token: string) {
+  if (!hasBearer(req, token)) throw new HttpError(401, "A valid bearer token is required");
+}
+
+export function hasBearer(req: IncomingMessage, token: string) {
   const supplied = Buffer.from(req.headers.authorization ?? "");
   const expected = Buffer.from("Bearer " + token);
-  if (!token || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
-    throw new HttpError(401, "A valid bearer token is required");
-  }
+  return Boolean(token && supplied.length === expected.length && timingSafeEqual(supplied, expected));
 }
 
 export async function readBody(req: IncomingMessage, limit = 512 * 1024) {

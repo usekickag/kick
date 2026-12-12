@@ -6,12 +6,14 @@ services:
     environment:
       KICK_WORKER_URL: http://worker:4311
       KICK_API_TOKEN_FILE: /run/secrets/kick_api_token
+      KICK_BROWSER_TOKEN_FILE: /run/secrets/kick_browser_token
       KICK_WEB_PASSWORD_HASH_FILE: /run/secrets/kick_web_password_hash
       KICK_WEB_ACCOUNT_NAME: ${KICK_WEB_ACCOUNT_NAME:-}
       KICK_WEB_ORIGIN: ${KICK_WEB_ORIGIN:-}
       KICK_WEB_AUTH_DATABASE: /kick-data/auth.db
     secrets:
       - kick_api_token
+      - kick_browser_token
       - kick_web_password_hash
     ports:
       - "127.0.0.1:3000:3000"
@@ -30,6 +32,7 @@ services:
       KICK_DATABASE: /kick-data/kick.db
       KICK_VIRTUAL_URL: http://virtual:4312
       KICK_API_TOKEN_FILE: /run/secrets/kick_api_token
+      KICK_BROWSER_TOKEN_FILE: /run/secrets/kick_browser_token
       KICK_BRIDGE_TOKEN_FILE: /run/secrets/kick_bridge_token
       KICK_VIRTUAL_TOKEN_FILE: /run/secrets/kick_virtual_token
       KICK_MODEL_PROVIDER: ${KICK_MODEL_PROVIDER:-compatible}
@@ -40,6 +43,7 @@ services:
       KICK_TELEGRAM_OWNER_ID: ${KICK_TELEGRAM_OWNER_ID:-}
     secrets:
       - kick_api_token
+      - kick_browser_token
       - kick_bridge_token
       - kick_virtual_token
       - kick_model_api_key
@@ -78,6 +82,8 @@ volumes:
 secrets:
   kick_api_token:
     environment: KICK_API_TOKEN
+  kick_browser_token:
+    environment: KICK_BROWSER_TOKEN
   kick_bridge_token:
     environment: KICK_BRIDGE_TOKEN
   kick_virtual_token:

@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { personalConversation, requestStop, submit } from "./chat.ts";
-import type { Run } from "./chat.ts";
+import { acceptMessage, activeRun, personalConversation, requestStop } from "./chat.ts";
+import type { IncomingMessage, Run } from "./chat.ts";
 import { secret } from "./credentials.ts";
 import type { Db } from "./database.ts";
+import { availableGrant } from "./direct.ts";
 import type { ModelDriver } from "./model.ts";
 import { logTelegram, telegramApi, TelegramError } from "./telegram-api.ts";
 import type { TelegramApi } from "./telegram-api.ts";
@@ -12,6 +13,12 @@ import { cancelInline, TelegramInline } from "./telegram-inline.ts";
 type Chat = { id: number; type: string };
 type Thread = { chat: Chat; message_thread_id?: number };
 type Message = Thread & { message_id: number; text?: string; from?: { id: number } };
+type Callback = { id: string; from: { id: number }; data?: string; inline_message_id?: string; message?: Message };
+type DirectSteer = {
+  id: string; source_id: string; prompt_id: number | null; run_id: string; grant_id: string;
+  chat: number; thread: number; text: string | null; status: "pending" | "applied" | "canceled" | "expired";
+};
+const steerChoice = /^kick:steer:([yn]):([a-f0-9-]{36})$/;
 type Route = {
   run_id: string; chat: number; thread: number; conversation_id: string; cursor: number; delivered_parts: number;
 };
@@ -20,7 +27,7 @@ type Update = {
   message?: Message;
   inline_query?: Parameters<TelegramInline["menu"]>[0];
   chosen_inline_result?: Parameters<TelegramInline["choose"]>[0];
-  callback_query?: { id: string; from: { id: number }; data?: string; inline_message_id?: string };
+  callback_query?: Callback;
   stopped_message_generation?: Thread & { draft_id: number };
 };
 type Draft = { route: Route; id: number; text: string; dirty: boolean };
@@ -132,12 +139,6 @@ export class TelegramChannel {
     return chat.type === "private" && chat.id === this.owner;
   }
 
-  activeRun(conversationId: string) {
-    return this.db.get<Run>(`SELECT * FROM runs WHERE conversation_id = ? AND stop_requested = 0
-      AND status IN ('queued','running','waiting')
-      ORDER BY CASE status WHEN 'queued' THEN 1 ELSE 0 END, created_at, rowid LIMIT 1`, conversationId);
-  }
-
   async handle(update: Update) {
     if (update.inline_query) {
       try { await this.inline.menu(update.inline_query); } catch (error) { logTelegram(error); }
@@ -152,10 +153,13 @@ export class TelegramChannel {
           callback_query_id: callback.id, text: canceled ? "Canceled" : "This request can’t be canceled",
         });
       } catch (error) { logTelegram(error); }
+    } else if (update.callback_query) {
+      const choice = steerChoice.exec(update.callback_query.data ?? "");
+      if (choice) await this.confirmSteering(update.callback_query, choice[2], choice[1] === "y");
     } else if (update.stopped_message_generation) {
       const stop = update.stopped_message_generation;
       if (!this.privateChat(stop.chat)) return;
-      const run = this.activeRun(personalConversation(this.db).id);
+      const run = activeRun(this.db, personalConversation(this.db).id);
       const route = run && this.route(run.id);
       if (run && route?.thread === (stop.message_thread_id ?? 0) && draftId(run) === stop.draft_id) {
         requestStop(this.db, run.id);
@@ -174,7 +178,7 @@ export class TelegramChannel {
     const verb = command.split("@", 1)[0].toLowerCase();
     if (verb === "/stop" || verb === "/start" || verb === "/help" || (verb === "/next" && text === command)) {
       if (verb === "/stop") {
-        const run = this.activeRun(room.id);
+        const run = activeRun(this.db, room.id);
         if (run) {
           const cursor = this.db.get<{ id: number }>("SELECT coalesce(max(id), 0) AS id FROM events WHERE run_id = ?", run.id)!.id;
           this.addRoute(run.id, message.chat.id, thread, cursor);
@@ -189,18 +193,86 @@ export class TelegramChannel {
       return;
     }
     const id = ["telegram", this.bot, message.chat.id, message.message_id].join(":");
-    const previous = this.db.get<{ conversation_id: string }>("SELECT conversation_id FROM messages WHERE id = ?", id);
-    if (previous && previous.conversation_id !== room.id) return;
-    const accepted = submit(this.db, room.id, {
-      id,
-      text: verb === "/next" ? text.slice(command.length).trim() : text,
-      mode: verb === "/next" ? "followup" : "steer",
+    const mode = verb === "/next" ? "followup" : "steer";
+    const input: IncomingMessage = { id, text: mode === "followup" ? text.slice(command.length).trim() : text, mode };
+    const pending = this.db.transaction(() => {
+      const previous = this.db.get<DirectSteer>("SELECT * FROM telegram_direct_steers WHERE bot = ? AND source_id = ?", this.bot, id);
+      if (previous) return previous;
+      const existing = this.db.get<{ conversation_id: string }>("SELECT conversation_id FROM messages WHERE id = ?", id);
+      if (existing && existing.conversation_id !== room.id) return;
+      const run = !existing && input.mode === "steer" ? activeRun(this.db, room.id) : undefined;
+      const grant = run && availableGrant(this.db, run, { requireOnline: false });
+      if (run && grant) {
+        return this.db.get<DirectSteer>(`INSERT INTO telegram_direct_steers
+          (bot, id, source_id, run_id, grant_id, chat, thread, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+        this.bot, randomUUID(), id, run.id, grant.id, message.chat.id, thread, input.text);
+      }
+      this.submitMessage(room.id, input, message.chat.id, thread);
     });
+    if (pending?.status !== "pending" || pending.prompt_id !== null) return;
+    const prompt = await this.api.call<{ message_id: number }>("sendMessage", {
+      ...target(pending.chat, pending.thread),
+      text: "If you steer in Telegram, Direct access will be revoked. Continue?",
+      reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
+      reply_markup: { inline_keyboard: [[
+        { text: "Yes", callback_data: `kick:steer:y:${pending.id}` },
+        { text: "No", callback_data: `kick:steer:n:${pending.id}` },
+      ]] },
+    });
+    this.db.run("UPDATE telegram_direct_steers SET prompt_id = ? WHERE bot = ? AND id = ?",
+      prompt.message_id, this.bot, pending.id);
+  }
+
+  private submitMessage(room: string, input: IncomingMessage, chat: number, thread: number) {
+    const accepted = acceptMessage(this.db, room, input, null);
     const origin = this.db.get<{ id: number }>(
       `SELECT id FROM events WHERE run_id = ? AND type = 'message.created'
-       AND json_extract(data, '$.id') = ?`, accepted.runId, id,
+       AND json_extract(data, '$.id') = ?`, accepted.runId, input.id,
     )!;
-    this.addRoute(accepted.runId, message.chat.id, thread, origin.id);
+    this.addRoute(accepted.runId, chat, thread, origin.id);
+  }
+
+  private async confirmSteering(callback: Callback, id: string, confirmed: boolean) {
+    const { message } = callback;
+    const status = callback.from.id === this.owner && message && this.privateChat(message.chat)
+      ? this.db.transaction(() => {
+          const pending = this.db.get<DirectSteer>(`SELECT * FROM telegram_direct_steers
+            WHERE bot = ? AND id = ? AND chat = ? AND prompt_id = ?`, this.bot, id, message.chat.id, message.message_id);
+          if (!pending) return;
+          if (pending.status !== "pending") return pending.status;
+          let result: Exclude<DirectSteer["status"], "pending"> = "canceled";
+          if (confirmed) {
+            const room = personalConversation(this.db);
+            const run = activeRun(this.db, room.id);
+            result = "expired";
+            if (run?.id === pending.run_id && pending.text !== null) {
+              const grant = availableGrant(this.db, run, { requireOnline: false });
+              if (!grant || grant.id === pending.grant_id) {
+                this.submitMessage(room.id, { id: pending.source_id, text: pending.text, mode: "steer" }, pending.chat, pending.thread);
+                result = "applied";
+              }
+            }
+          }
+          this.db.run("UPDATE telegram_direct_steers SET text = NULL, status = ? WHERE bot = ? AND id = ?", result, this.bot, id);
+          return result;
+        })
+      : undefined;
+    const replies = {
+      applied: "Your steering was sent. Direct is off.",
+      canceled: "Steering canceled.",
+      expired: "The active run or Direct grant changed. Send your message again to steer.",
+    };
+    const reply = status ? replies[status] : "This confirmation is unavailable.";
+    try { await this.api.call("answerCallbackQuery", { callback_query_id: callback.id, text: reply }); }
+    catch (error) { logTelegram(error); }
+    if (!status || !message) return;
+    try {
+      await this.api.call("editMessageText", {
+        chat_id: message.chat.id, message_id: message.message_id, text: reply, reply_markup: { inline_keyboard: [] },
+      });
+    } catch (error) {
+      if (!(error instanceof TelegramError) || !error.unchanged) logTelegram(error);
+    }
   }
 
   draftFor(run: Run) {

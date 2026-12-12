@@ -1,7 +1,7 @@
 import { Db } from "./database.ts";
 import { recoverRuns } from "./chat.ts";
 import { tickDirect } from "./direct.ts";
-import { requiredSecret } from "./credentials.ts";
+import { requiredSecret, secret } from "./credentials.ts";
 import { modelSelection } from "./model.ts";
 import { Runner } from "./runner.ts";
 import { dispatchDue } from "./schedules.ts";
@@ -10,11 +10,12 @@ import { telegramFromEnv } from "./telegram.ts";
 import { VirtualClient } from "./tools.ts";
 
 const apiToken = requiredSecret("KICK_API_TOKEN");
+const browserToken = secret("KICK_BROWSER_TOKEN");
 const bridgeToken = requiredSecret("KICK_BRIDGE_TOKEN");
 const virtualToken = requiredSecret("KICK_VIRTUAL_TOKEN");
-if (new Set([apiToken, bridgeToken, virtualToken]).size !== 3
-  || [apiToken, bridgeToken, virtualToken].some((value) => value.length < 24)) {
-  throw new Error("Configure three different Kick tokens of at least 24 characters");
+const tokens = browserToken ? [apiToken, browserToken, bridgeToken, virtualToken] : [apiToken, bridgeToken, virtualToken];
+if (new Set(tokens).size !== tokens.length || tokens.some((value) => value.length < 24)) {
+  throw new Error("Configure distinct Kick tokens of at least 24 characters");
 }
 
 const db = new Db(process.env.KICK_DATABASE ?? ".kick/kick.db");
@@ -23,7 +24,7 @@ const virtual = new VirtualClient(process.env.KICK_VIRTUAL_URL ?? "http://127.0.
 const telegram = telegramFromEnv(db, (input) => models.driver()(input));
 const runner = new Runner(db, models, virtual, telegram?.draftFor.bind(telegram));
 const server = app({
-  db, virtual, apiToken, bridgeToken,
+  db, virtual, apiToken, bridgeToken, browserToken,
   models,
 });
 

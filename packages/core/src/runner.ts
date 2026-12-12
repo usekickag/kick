@@ -120,9 +120,9 @@ export class Runner {
         const memories = memoryContext(db, chat.agent_id).map((entry) => entry.text);
         const tools = definitions(db, run, virtual.toolsAvailable);
         const directAccess = "direct_shell" in tools ? "Direct is enabled for this run."
-          : run.origin !== "manual" ? "Direct requires a manual chat run with a timed grant."
+          : !run.browser_session_id ? "Direct requires a signed-in browser run with a timed grant."
           : directStatus(db, run.conversation_id).online
-            ? "Direct is available but has no grant for this run. For host work, ask the user to choose Direct and a duration in the web composer, then message you to continue."
+            ? "Direct is available but has no grant for this run. For host work, ask the user to choose Direct and a duration in the web composer, then continue from that browser session."
             : "The Direct bridge is offline. For host work, ask the user to start the bridge and grant Direct time in the web composer, then message you to continue.";
         const system = "Your agent name is " + JSON.stringify(agentName) + ".\n"
           + (personal ? kickVoice + "\n" : "Be conversational and direct.\n") + chatMessageProtocol + "\n" + instructions
@@ -171,6 +171,8 @@ export class Runner {
           let result: unknown;
           if (waiting || hasGuidance(db, run)) {
             result = { skipped: true, reason: waiting ? "Waiting for a user answer" : "User guidance is pending" };
+          } else if (call.toolName === "direct_shell" && !("direct_shell" in tools)) {
+            result = { error: "Direct was unavailable when this step started" };
           } else {
             db.event(run.conversation_id, run.id, "tool.started", { name: call.toolName, callId: call.toolCallId });
             if (call.toolName === "ask_agent" || call.toolName === "delegate_tasks") this.consulting.add(run.id);

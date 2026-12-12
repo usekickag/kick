@@ -13,6 +13,7 @@ export type Run = {
   prompt: string;
   skill_id: string | null;
   stop_requested: number;
+  browser_session_id: string | null;
 };
 export type Message = {
   id: string;
@@ -27,7 +28,7 @@ export type Message = {
   author_agent_id: string | null;
 };
 export type AgentChat = { id: string; title: string; created_at: number; agent_id: string };
-type IncomingMessage = { id: string; text: string; mode: "steer" | "followup"; skillId?: string };
+export type IncomingMessage = { id: string; text: string; mode: "steer" | "followup"; skillId?: string };
 
 export function conversation(db: Db, id: string) {
   const chat = db.get<AgentChat>("SELECT * FROM conversations WHERE id = ?", id);
@@ -76,11 +77,12 @@ export function addMessage(
 export function enqueue(
   db: Db, room: string, text: string, origin: Run["origin"],
   skillId: string | null, messageId: string = randomUUID(), authorAgentId: string | null = null,
+  browserSessionId: string | null = null,
 ) {
   const id = randomUUID();
   db.run(
-    `INSERT INTO runs(id, conversation_id, status, origin, prompt, skill_id, created_at)
-     VALUES (?, ?, 'queued', ?, ?, ?, ?)`, id, room, origin, text, skillId, db.clock(),
+    `INSERT INTO runs(id, conversation_id, status, origin, prompt, skill_id, created_at, browser_session_id)
+     VALUES (?, ?, 'queued', ?, ?, ?, ?, ?)`, id, room, origin, text, skillId, db.clock(), browserSessionId,
   );
   const run = db.get<Run>("SELECT * FROM runs WHERE id = ?", id)!;
   addMessage(db, run, "user", "prompt", text, messageId, skillId, authorAgentId);
@@ -88,11 +90,11 @@ export function enqueue(
   return run;
 }
 
-export function submit(db: Db, roomId: string, input: IncomingMessage) {
-  return db.transaction(() => acceptMessage(db, roomId, input));
+export function submit(db: Db, roomId: string, input: IncomingMessage, browserSessionId: string | null = null) {
+  return db.transaction(() => acceptMessage(db, roomId, input, browserSessionId));
 }
 
-export function submitToProject(db: Db, projectId: string, input: IncomingMessage) {
+export function submitToProject(db: Db, projectId: string, input: IncomingMessage, browserSessionId: string | null = null) {
   return db.transaction(() => {
     const assigned = project(db, projectId);
     const previous = db.get<{ project_id: string; conversation_id: string }>(
@@ -102,11 +104,11 @@ export function submitToProject(db: Db, projectId: string, input: IncomingMessag
     if (previous) {
       if (previous.project_id !== projectId) throw new HttpError(409, "Message ID is already in use");
       const chat = conversation(db, previous.conversation_id);
-      return { ...acceptMessage(db, chat.id, input), agentId: chat.agent_id, chatId: chat.id };
+      return { ...acceptMessage(db, chat.id, input, browserSessionId), agentId: chat.agent_id, chatId: chat.id };
     }
     if (!assigned.orchestrator_agent_id) throw new HttpError(409, "Assign a project orchestrator to receive project requests");
     const chat = agentConversation(db, assigned.orchestrator_agent_id);
-    const accepted = acceptMessage(db, chat.id, input);
+    const accepted = acceptMessage(db, chat.id, input, browserSessionId);
     if (accepted.duplicate) throw new HttpError(409, "Message ID is already in use");
     db.run("INSERT INTO project_requests VALUES (?, ?)", input.id, projectId);
     db.event(chat.id, accepted.runId, "project.requested", { projectId, messageId: input.id });
@@ -114,7 +116,14 @@ export function submitToProject(db: Db, projectId: string, input: IncomingMessag
   });
 }
 
-function acceptMessage(db: Db, roomId: string, input: IncomingMessage) {
+export function activeRun(db: Db, roomId: string) {
+  return db.get<Run>(`SELECT * FROM runs WHERE conversation_id = ? AND stop_requested = 0
+    AND status IN ('queued', 'running', 'waiting')
+    ORDER BY CASE status WHEN 'queued' THEN 1 ELSE 0 END, created_at, rowid LIMIT 1`, roomId);
+}
+
+// The caller wraps admission and any related writes in one transaction.
+export function acceptMessage(db: Db, roomId: string, input: IncomingMessage, browserSessionId: string | null) {
   const room = conversation(db, roomId).id;
   const existing = db.get<Message>("SELECT * FROM messages WHERE id = ?", input.id);
   if (existing) {
@@ -128,17 +137,19 @@ function acceptMessage(db: Db, roomId: string, input: IncomingMessage) {
   if (input.skillId && !db.get("SELECT id FROM skills WHERE id = ?", input.skillId)) {
     throw new HttpError(404, "Skill not found");
   }
-  const active = input.mode === "steer" ? db.get<Run>(
-    `SELECT * FROM runs WHERE conversation_id = ? AND stop_requested = 0
-     AND status IN ('queued', 'running', 'waiting')
-     ORDER BY CASE status WHEN 'queued' THEN 1 ELSE 0 END, created_at, rowid LIMIT 1`, room,
-  ) : undefined;
+  const active = input.mode === "steer" ? activeRun(db, room) : undefined;
   if (active) {
+    if (active.browser_session_id && active.browser_session_id !== browserSessionId) {
+      // Disarm Direct in the same transaction that admits guidance from outside the owning session.
+      db.run(`UPDATE direct_grants SET revoked_at = ? WHERE conversation_id = ? AND browser_session_id = ?
+        AND (run_id = ? OR run_id IS NULL) AND closed_at IS NULL AND revoked_at IS NULL`,
+      db.clock(), room, active.browser_session_id, active.id);
+    }
     addMessage(db, active, "user", "steer", input.text, input.id, input.skillId ?? null);
     db.event(room, active.id, "steering.waiting", { messageId: input.id });
     return { runId: active.id, messageId: input.id, duplicate: false };
   }
-  const run = enqueue(db, room, input.text, "manual", input.skillId ?? null, input.id);
+  const run = enqueue(db, room, input.text, "manual", input.skillId ?? null, input.id, null, browserSessionId);
   return { runId: run.id, messageId: input.id, duplicate: false };
 }
 
@@ -224,7 +235,8 @@ export function snapshot(db: Db, roomId: string) {
       conversation: chat,
       cursor: db.get<{ id: number }>("SELECT coalesce(max(id), 0) as id FROM events WHERE conversation_id = ?", chat.id)!.id,
       messages: db.all("SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq", chat.id),
-      runs: db.all("SELECT * FROM runs WHERE conversation_id = ? ORDER BY created_at, rowid", chat.id),
+      runs: db.all(`SELECT id, conversation_id, status, origin, prompt, skill_id, stop_requested, created_at, finished_at, error
+        FROM runs WHERE conversation_id = ? ORDER BY created_at, rowid`, chat.id),
     };
   });
 }

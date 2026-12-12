@@ -5,7 +5,7 @@ Kick is an open-source, self-hosted personal agent. The web app includes Persona
 ## Run locally
 
 1. Install Bun 1.4.5, Node.js 24 or later, Docker with the Compose plugin, and Rust 1.88 or later for the native Direct bridge.
-2. Run `bun run configure` to create a local `.env` with three service tokens and a salted browser password hash. Save the generated browser password when setup displays it. Set your model settings in `.env`. On existing installs, setup moves `KICK_WEB_PASSWORD` to a hash while keeping the password you sign in with.
+2. Run `bun run configure` to create a local `.env` with service tokens and a salted browser password hash. Save the generated browser password when setup displays it. Set your model settings in `.env`. On existing installs, rerun setup to add `KICK_BROWSER_TOKEN` for browser-only Direct access. Setup also migrates a legacy `KICK_WEB_PASSWORD` to a hash and preserves the password you sign in with.
 3. Run `bun run start` to start Kick, its Virtual desktop, and the native Direct bridge. Open `http://127.0.0.1:3000` and sign in with your browser password. The API health check is at `http://127.0.0.1:3000/api/kick/health`.
 
 Use `KICK_MODEL_PROVIDER=openai` with your model name and API key for OpenAI. For an OpenAI-compatible provider, set `KICK_MODEL_PROVIDER=compatible`, `KICK_MODEL_BASE_URL`, and `KICK_MODEL`. Set `KICK_MODEL_API_KEY` when the endpoint requires it. Choose a model with support for tool calling.
@@ -54,14 +54,14 @@ The browser signs in with `POST /api/session` and `{ "password": "…" }`. The w
 | `GET /schedules` and `GET /schedules/:id/history` | List schedules and inspect their occurrences. |
 | `PATCH /schedules/:id` | Set `status` to `paused`, `active`, or `canceled`. |
 | `PUT\|GET /artifacts?path=inputs/source.txt` | Upload raw bytes or download a file in the Virtual workspace. |
-| `POST /conversations/:id/direct` | Issue a signed-in host shell grant with `{ "seconds": 900 }`. Choose 1 to 3,600 seconds. The API also accepts `minutes` values of 10, 30, or 60 from older clients. |
-| `GET /conversations/:id/direct` | Inspect the bridge, timer, and commands still finishing. |
-| `DELETE /direct/:grantId` | Revoke the grant for new host commands. |
-| `GET /direct/commands/:id` | Inspect a host command’s status, output, and exit code. |
+| `POST /conversations/:id/direct` | From a signed-in browser, issue a host shell grant with `{ "seconds": 900 }`. Choose 1 to 3,600 seconds. Older browser clients can send `minutes` values of 10, 30, or 60. |
+| `GET /conversations/:id/direct` | From a signed-in browser, inspect that session’s grant and commands still finishing. |
+| `DELETE /direct/:grantId` | From the browser session that issued the grant, revoke it for new host commands. |
+| `GET /direct/commands/:id` | From the browser session that issued the grant, inspect a host command’s status, output, and exit code. |
 
 Scheduled runs execute in Virtual and can finish while the browser is closed, provided the worker and host stay online. Kick marks offline occurrences as missed and resumes the normal schedule. An interrupted tool action with an unknown outcome is recorded for review.
 
-On upgrade, Kick consolidates older split conversations into its shared transcript and keeps their IDs as aliases. Each Team agent created through the agent API gets a separate chat and memory.
+On upgrade, Kick consolidates older split conversations into its shared transcript and keeps their IDs as aliases. Web and Telegram share the personal transcript and can steer the same active run. Each Team agent created through the agent API gets a separate chat and memory.
 
 Agents can ask for input from another agent in their project. For example, tell Research to ask the Reviewer for feedback. The Reviewer receives the question in its own chat, uses its own memory, and sends the reply back to Research’s run. Previously created agents can join a project through its agent endpoint. Kick can be added explicitly as a project peer using the agent ID `kick`.
 
@@ -71,11 +71,11 @@ The orchestrator is optional. Assign a project member and send it a goal through
 
 1. Create a dedicated bot with [BotFather](https://t.me/BotFather). Set `KICK_TELEGRAM_BOT_TOKEN` to its token and `KICK_TELEGRAM_OWNER_ID` to your numeric Telegram user ID in `.env`.
 2. Run `docker compose up -d --force-recreate worker`. Kick receives updates over long polling, so it only needs outbound access to Telegram. If the bot already uses a webhook, remove that webhook before turning on Kick’s polling.
-3. Open the bot’s private chat and send `/start`. Send more text to steer an active run, use `/next` followed by a request to queue it, or use `/stop` to stop the active run. The regular Telegram chat uses the same transcript and saved memory as the Kick tab on the web. Replies to Telegram requests go back to the requesting chat or topic, with stoppable drafts and rich final messages.
+3. Open the bot’s private chat and send `/start`. Send more text to steer an active run, use `/next` followed by a request to queue it, or use `/stop` to stop the active run. If Direct is active, Telegram asks before applying the steering. **Yes** revokes Direct and sends your message to the same run. **No** discards the steering and keeps Direct active. The regular Telegram chat uses the same transcript and saved memory as the Kick tab on the web. Replies to Telegram requests go back to the requesting chat or topic, with stoppable drafts and rich final messages.
 
 To find your numeric user ID, send the bot a private message before starting Kick and inspect `message.from.id` in the bot’s `getUpdates` response. Keep the bot token in your local configuration. [Telegram getUpdates](https://core.telegram.org/bots/api#getupdates)
 
-Type the bot’s actual username and a question in any Telegram chat, for example `@your_kick_bot what is a meter?`. The Telegram result menu shows **Personalized**, which uses saved Kick memory, and **Unpersonalized**, which sends the question with a generic assistant prompt. Each mode receives just the question and its system prompt. Selecting an option posts a pending message in that chat, then Kick edits it with the answer. Only the configured owner can use the bot or select Kick’s inline answers.
+Type the bot’s actual username and a question in any Telegram chat, for example `@your_kick_bot what is a meter?`. Select **Unpersonalized** to send the question with a generic assistant prompt. Kick posts a pending message in that chat and edits it with the answer. Only the configured owner can use the bot or select Kick’s inline answers.
 
 Kick enables inline mode and full inline feedback using Bot API 10.5. If you configure those manually, enable both inline mode and 100% inline feedback so Kick receives the selection and can edit the posted message. [Bot settings](https://core.telegram.org/bots/api#setmysettings) · [Inline bots](https://core.telegram.org/bots/inline) · [AI bot features](https://core.telegram.org/api/bots/ai)
 
@@ -83,7 +83,9 @@ Kick enables inline mode and full inline feedback using Bot API 10.5. If you con
 
 On Windows, macOS, or Linux, `bun run start` launches the bridge on the host. To run it independently, use `bun run bridge`. The launcher reads the bridge token from `.env` and connects to the loopback web API. Change the loopback port with `KICK_BRIDGE_URL` if needed.
 
-The bridge runs commands with your host account’s permissions, including access to files that account can read. It uses PowerShell on Windows and your configured shell on macOS and Linux. A grant applies to the current or next manual run in its conversation. At expiry, the bridge stops taking new commands and lets commands it already launched finish. Kick can collect those results after the grant ends. Virtual has its own files and tool environment.
+The bridge runs commands with your host account’s permissions, including access to files that account can read. It uses PowerShell on Windows and your configured shell on macOS and Linux. The bridge and worker authenticate each request and response with `KICK_BRIDGE_TOKEN`, which stays off the wire. When upgrading an existing deployment, update the worker and stop the old bridge before starting the rebuilt bridge.
+
+A grant applies to the current or next manual run owned by the signed-in browser session. Steering from Telegram, an API-token client, or another browser session revokes the current run's grant and the run continues in Virtual. The owning browser session can explicitly enable Direct again for a browser-owned run. Runs started through connectors, schedules, or delegation use Virtual. Sign-out also revokes the grant. If the web service goes away, the worker stops accepting new Direct commands after 20 seconds without a session renewal. Commands the bridge already started can finish.
 
 ## Verify the core
 

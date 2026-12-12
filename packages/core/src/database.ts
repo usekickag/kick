@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id),
   status TEXT NOT NULL, origin TEXT NOT NULL, prompt TEXT NOT NULL, skill_id TEXT,
   stop_requested INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
-  finished_at INTEGER, error TEXT
+  finished_at INTEGER, error TEXT, browser_session_id TEXT
 );
 CREATE INDEX IF NOT EXISTS runs_queue ON runs(status, created_at);
 CREATE INDEX IF NOT EXISTS runs_conversation ON runs(conversation_id, created_at);
@@ -93,7 +93,8 @@ CREATE TABLE IF NOT EXISTS bridge (
 CREATE TABLE IF NOT EXISTS direct_grants (
   id TEXT PRIMARY KEY, session TEXT NOT NULL,
   conversation_id TEXT NOT NULL REFERENCES conversations(id), run_id TEXT REFERENCES runs(id),
-  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER, closed_at INTEGER
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER, closed_at INTEGER,
+  browser_session_id TEXT, browser_valid_until INTEGER
 );
 CREATE TABLE IF NOT EXISTS direct_commands (
   id TEXT PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES direct_grants(id),
@@ -106,6 +107,12 @@ CREATE TABLE IF NOT EXISTS telegram_run_routes (
   chat INTEGER NOT NULL, thread INTEGER NOT NULL,
   cursor INTEGER NOT NULL, delivered_parts INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (bot, run_id)
+);
+CREATE TABLE IF NOT EXISTS telegram_direct_steers (
+  bot TEXT NOT NULL, id TEXT NOT NULL, source_id TEXT NOT NULL, prompt_id INTEGER,
+  run_id TEXT NOT NULL REFERENCES runs(id), grant_id TEXT NOT NULL REFERENCES direct_grants(id),
+  chat INTEGER NOT NULL, thread INTEGER NOT NULL, text TEXT, status TEXT NOT NULL DEFAULT 'pending',
+  PRIMARY KEY (bot, id), UNIQUE (bot, source_id)
 );
 CREATE TABLE IF NOT EXISTS telegram_inline (
   bot TEXT NOT NULL, message_id TEXT NOT NULL, mode TEXT NOT NULL, query TEXT NOT NULL,
@@ -204,6 +211,15 @@ export class Db {
     this.clock = clock;
     this.raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     this.raw.exec(schema);
+    if (!this.raw.prepare("PRAGMA table_info(runs)").all().some((column) => column.name === "browser_session_id")) {
+      this.raw.exec("ALTER TABLE runs ADD COLUMN browser_session_id TEXT");
+    }
+    if (!this.raw.prepare("PRAGMA table_info(direct_grants)").all().some((column) => column.name === "browser_session_id")) {
+      this.raw.exec(`BEGIN;
+        ALTER TABLE direct_grants ADD COLUMN browser_session_id TEXT;
+        ALTER TABLE direct_grants ADD COLUMN browser_valid_until INTEGER;
+        COMMIT;`);
+    }
     this.transaction(() => migrateAgentChats(this.raw, this.clock()));
   }
 

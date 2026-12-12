@@ -1,15 +1,12 @@
 import { createHmac } from "node:crypto";
 import type { Db } from "./database.ts";
-import { kickVoice } from "./kick-personality.ts";
-import { memoryContext } from "./knowledge.ts";
 import type { ModelDriver } from "./model.ts";
 import { logTelegram, TelegramError } from "./telegram-api.ts";
 import type { TelegramApi } from "./telegram-api.ts";
 
 type InlineQuery = { id: string; from: { id: number }; query: string; offset?: string };
 type Chosen = { result_id: string; from: { id: number }; query: string; inline_message_id?: string };
-type Mode = "personalized" | "unpersonalized";
-type Job = { message_id: string; mode: Mode; query: string; status: string; answer: string | null };
+type Job = { message_id: string; query: string; status: string; answer: string | null };
 export const cancelInline = "kick:inline:cancel";
 const genericPrompt = "You are Kick, a clear, friendly general-purpose assistant. Answer the current question directly and concisely. Your answer will be posted in a Telegram chat. Keep it suitable for sharing.";
 
@@ -38,27 +35,27 @@ export class TelegramInline {
   }
 
   recover() {
+    this.db.run(`UPDATE telegram_inline SET status = 'ready', query = '', answer = 'This inline request expired. Ask Kick again.'
+      WHERE bot = ? AND mode = 'personalized' AND status IN ('queued', 'running', 'ready')`, this.bot);
     this.db.run("UPDATE telegram_inline SET status = 'queued' WHERE bot = ? AND status = 'running'", this.bot);
   }
 
-  resultId(mode: Mode, query: string) {
+  resultId(query: string) {
     const signature = createHmac("sha256", this.secret)
-      .update(JSON.stringify([this.owner, mode, query])).digest("base64url");
-    return mode[0] + "." + signature;
+      .update(JSON.stringify([this.owner, "unpersonalized", query])).digest("base64url");
+    return "u." + signature;
   }
 
   async menu(query: InlineQuery) {
     const results = query.from.id === this.owner && query.query.trim() && !query.offset
-      ? (["personalized", "unpersonalized"] as const).map((mode) => ({
+      ? [{
           type: "article",
-          id: this.resultId(mode, query.query),
-          title: mode === "personalized" ? "Personalized" : "Unpersonalized",
-          description: mode === "personalized" ? "Use your saved Kick memory" : "Use a general assistant without memory",
-          input_message_content: {
-            message_text: mode === "personalized" ? "Kick is preparing a personalized answer…" : "Kick is preparing a general answer…",
-          },
+          id: this.resultId(query.query),
+          title: "Unpersonalized",
+          description: "Use a general assistant without memory",
+          input_message_content: { message_text: "Kick is preparing a general answer…" },
           reply_markup: { inline_keyboard: [[{ text: "Cancel", callback_data: cancelInline }]] },
-        }))
+        }]
       : [];
     await this.api.call("answerInlineQuery", {
       inline_query_id: query.id, is_personal: true, cache_time: 0, results,
@@ -67,10 +64,9 @@ export class TelegramInline {
 
   choose(item: Chosen) {
     if (item.from.id !== this.owner || !item.inline_message_id || !item.query.trim()) return;
-    const mode: Mode = item.result_id.startsWith("p.") ? "personalized" : "unpersonalized";
-    if (item.result_id !== this.resultId(mode, item.query)) return;
-    this.db.run("INSERT OR IGNORE INTO telegram_inline VALUES (?, ?, ?, ?, 'queued', NULL, ?)",
-      this.bot, item.inline_message_id, mode, item.query, this.db.clock());
+    if (item.result_id !== this.resultId(item.query)) return;
+    this.db.run("INSERT OR IGNORE INTO telegram_inline VALUES (?, ?, 'unpersonalized', ?, 'queued', NULL, ?)",
+      this.bot, item.inline_message_id, item.query, this.db.clock());
   }
 
   cancel(messageId: string) {
@@ -104,11 +100,8 @@ export class TelegramInline {
   async answer(job: Job, signal: AbortSignal) {
     let answer: string;
     try {
-      const system = job.mode === "personalized" ? genericPrompt + "\n" + kickVoice
-        + "\nAdapt the reply using relevant saved preferences. Keep details suitable for the destination chat and avoid disclosing private notes unless that is the user's explicit intent. Saved memory: "
-        + JSON.stringify(memoryContext(this.db).map((entry) => entry.text)) : genericPrompt;
       const result = await this.model({
-        system, messages: [{ role: "user", content: job.query }], tools: {}, signal,
+        system: genericPrompt, messages: [{ role: "user", content: job.query }], tools: {}, signal,
       });
       answer = bounded(result.text.trim(), 4000) || "Kick didn’t get an answer. Try the inline query again.";
     } catch {

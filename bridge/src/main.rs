@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
 
 const OUTPUT_LIMIT: usize = 16_000;
@@ -64,17 +64,64 @@ struct Connection {
     session: String,
 }
 
+#[derive(Debug)]
+struct BridgeStatus(u16);
+
+impl std::fmt::Display for BridgeStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Direct bridge server returned HTTP {}", self.0)
+    }
+}
+
+impl std::error::Error for BridgeStatus {}
+
+fn message_mac(token: &str, prefix: &str, body: &[u8]) -> Hmac<Sha256> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(token.as_bytes()).expect("HMAC accepts any key length");
+    mac.update(prefix.as_bytes());
+    mac.update(body);
+    mac
+}
+
+fn verify_response(token: &str, prefix: &str, proof: Option<&str>, body: &[u8]) -> Result<(), &'static str> {
+    let tag = proof.and_then(|value| URL_SAFE_NO_PAD.decode(value).ok())
+        .ok_or("Direct bridge response lacked a valid proof")?;
+    message_mac(token, prefix, body).verify_slice(&tag)
+        .map_err(|_| "Direct bridge response failed authentication")
+}
+
 impl Connection {
-    fn post<T: DeserializeOwned>(&self, route: &str, body: Value) -> Result<T, ureq::Error> {
-        self.agent
+    fn post<T: DeserializeOwned>(&self, route: &str, body: Value) -> Result<T, Box<dyn std::error::Error>> {
+        let body = serde_json::to_vec(&body)?;
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+        let mut nonce = [0; 16];
+        getrandom::getrandom(&mut nonce).map_err(|error| std::io::Error::other(error.to_string()))?;
+        let nonce = URL_SAFE_NO_PAD.encode(nonce);
+        let prefix = format!("kick-bridge-v1 request\n{route}\n{timestamp}\n{nonce}\n");
+        let tag = URL_SAFE_NO_PAD.encode(message_mac(&self.token, &prefix, &body).finalize().into_bytes());
+        let response = match self.agent
             .post(&format!("{}/bridge/{route}", self.base))
-            .set("Authorization", &format!("Bearer {}", self.token))
-            .send_json(body)?
-            .into_json()
-            .map_err(Into::into)
+            .set("Authorization", &format!("KickBridge {timestamp}.{nonce}.{tag}"))
+            .set("Content-Type", "application/json")
+            .send_bytes(&body) {
+                Ok(response) | Err(ureq::Error::Status(_, response)) => response,
+                Err(error) => return Err(error.into()),
+            };
+        let status = response.status();
+        let proof = response.header("X-Kick-Bridge-Proof").map(str::to_owned);
+        let mut payload = Vec::new();
+        response.into_reader().take(524_289).read_to_end(&mut payload)?;
+        if payload.len() > 524_288 {
+            return Err("Direct bridge response was too large".into());
+        }
+        let prefix = format!("kick-bridge-v1 response\n{route}\n{timestamp}\n{nonce}\n{status}\n");
+        verify_response(&self.token, &prefix, proof.as_deref(), &payload)?;
+        if !(200..300).contains(&status) {
+            return Err(BridgeStatus(status).into());
+        }
+        Ok(serde_json::from_slice(&payload)?)
     }
 
-    fn report(&self, item: &Report) -> Result<Value, ureq::Error> {
+    fn report(&self, item: &Report) -> Result<Value, Box<dyn std::error::Error>> {
         let mut payload = serde_json::to_value(item).expect("report can be serialized");
         payload["session"] = json!(self.session);
         self.post("report", payload)
@@ -240,8 +287,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         while let Some(report) = reports.front() {
             match connection.report(report) {
                 Ok(_) => { reports.pop_front(); }
-                Err(ureq::Error::Status(409, _)) => return Err("Bridge session was replaced".into()),
-                Err(ureq::Error::Status(404, _)) => {
+                Err(error) if matches!(error.downcast_ref::<BridgeStatus>(), Some(BridgeStatus(409))) => {
+                    return Err("Bridge session was replaced".into());
+                }
+                Err(error) if matches!(error.downcast_ref::<BridgeStatus>(), Some(BridgeStatus(404))) => {
                     eprintln!("Kick no longer recognizes a command result.");
                     reports.pop_front();
                 }
@@ -273,8 +322,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     reports.push_back(report);
                 }
             }
-            Err(ureq::Error::Status(409, _)) => return Err("Bridge session was replaced".into()),
-            Err(ureq::Error::Status(401, _)) => return Err("Bridge token was rejected".into()),
+            Err(error) if matches!(error.downcast_ref::<BridgeStatus>(), Some(BridgeStatus(409))) => {
+                return Err("Bridge session was replaced".into());
+            }
             Err(_) => thread::sleep(Duration::from_secs(1)),
         }
         thread::sleep(Duration::from_millis(200));
@@ -291,6 +341,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn response_proof_binds_the_status_request_and_body() {
+        let token = "test-bridge-token-for-local-fixtures";
+        let prefix = "kick-bridge-v1 response\nclaim\n1234567890123\nrequest-nonce\n200\n";
+        let payload = br#"{"lease":null,"command":null}"#;
+        let proof = URL_SAFE_NO_PAD.encode(message_mac(token, prefix, payload).finalize().into_bytes());
+        assert!(verify_response(token, prefix, Some(&proof), payload).is_ok());
+        assert!(verify_response(token, prefix, None, payload).is_err());
+        assert!(verify_response(token, prefix, Some(&proof), b"{}").is_err());
+        let other_request = prefix.replace("request-nonce", "another-nonce");
+        assert!(verify_response(token, &other_request, Some(&proof), payload).is_err());
+        let other_status = prefix.replace("\n200\n", "\n409\n");
+        assert!(verify_response(token, &other_status, Some(&proof), payload).is_err());
+    }
 
     #[test]
     fn admission_is_conservative_at_deadline() {
@@ -327,3 +392,6 @@ mod tests {
         }
     }
 }
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use hmac::{Hmac, Mac};
+use sha2::Sha256;

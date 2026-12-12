@@ -123,7 +123,7 @@ test("Kick sends distinct chat bubbles in order without repeating one as the fin
       assert.match(system, /Default to lowercase in casual prose/);
       assert.match(system, /Call send_message once per bubble/);
       assert.match(system, /The Virtual desktop is disconnected/);
-      assert.match(system, /The Direct bridge is offline/);
+      assert.match(system, /Direct requires a signed-in browser run/);
       assert.match(system, /unless a tool result confirms that exact action/);
       assert.match(tools.send_message.description, /one chat bubble/);
       assert.equal("virtual" in tools, false);
@@ -148,7 +148,8 @@ test("Kick sees Direct become available after a grant and a reply", async () => 
   try {
     const room = personalConversation(db);
     hello(db, { session: randomUUID(), platform: "windows", shell: "powershell.exe", cwd: "C:\\work" });
-    submit(db, room.id, { id: randomUUID(), text: "check the actual computer", mode: "steer" });
+    const browser = { id: randomUUID(), expiresAt: db.clock() + 60_000 };
+    submit(db, room.id, { id: randomUUID(), text: "check the actual computer", mode: "steer" }, browser.id);
     const run = claimRun(db)!;
     const model: ModelDriver = async ({ system, tools }) => {
       if ("direct_shell" in tools) {
@@ -169,8 +170,8 @@ test("Kick sees Direct become available after a grant and a reply", async () => 
       const deadline = Date.now() + 1000;
       while (status() === "running" && Date.now() < deadline) await sleep(10);
       assert.equal(status(), "waiting");
-      newGrant(db, room.id, 10);
-      submit(db, room.id, { id: randomUUID(), text: "enabled", mode: "steer" });
+      newGrant(db, room.id, 10, browser);
+      submit(db, room.id, { id: randomUUID(), text: "enabled", mode: "steer" }, browser.id);
       await completion;
       assert.equal(status(), "completed");
       assert.equal(db.get<{ text: string }>("SELECT text FROM messages ORDER BY seq DESC LIMIT 1")?.text, "i have Direct access now.");
@@ -252,11 +253,12 @@ test("Direct expires at the launch boundary and keeps the result of a running co
   let clock = 0;
   const db = new Db(":memory:", () => clock);
   const room = personalConversation(db);
-  submit(db, room.id, { id: randomUUID(), text: "Check my system", mode: "steer" });
+  const browser = { id: randomUUID(), expiresAt: 60_000 };
+  submit(db, room.id, { id: randomUUID(), text: "Check my system", mode: "steer" }, browser.id);
   const run = claimRun(db)!;
   const session = randomUUID();
   hello(db, { session, platform: "windows", shell: "powershell.exe", cwd: "C:\\" });
-  const grant = newGrant(db, room.id, 10);
+  const grant = newGrant(db, room.id, 10 / 60, browser);
   queueHostCommand(db, run, "first", "Write-Output 'hello'", null);
   queueHostCommand(db, run, "second", "Write-Output 'queued'", null);
   clock = grant.expires_at - 200;

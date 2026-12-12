@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   activeSession, browserConfig, credentials, endSession, readPassword, sessionCookie, sessionJson as json, startSession,
 } from "../../../lib/session.ts";
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
   pendingVerifications++;
   try {
     if (!(await passwordMatches(auth.passwordHash, password)) || password === auth.apiToken) {
+      await sleep(5000);
       return json({ error: "Incorrect password" }, 401);
     }
     return json({ authenticated: true }, 200, sessionCookie(config, startSession(request, auth.configKey)));
@@ -37,6 +39,6 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   const config = browserConfig(request);
   if (!config) return json({ error: "Origin is not allowed" }, 403);
-  endSession(request);
+  await endSession(request);
   return json({ authenticated: false }, 200, sessionCookie(config));
 }

@@ -39,6 +39,7 @@ const stored = configured[hash]?.trim();
 const previous = configured[legacy]?.trim();
 const defaults = {
   KICK_API_TOKEN: token(),
+  KICK_BROWSER_TOKEN: token(),
   KICK_BRIDGE_TOKEN: token(),
   KICK_VIRTUAL_TOKEN: token(),
   KICK_MODEL_PROVIDER: "compatible",
