@@ -94,6 +94,28 @@ jobs:
           JS
       - name: Verify the running Chromium renderer sandbox
         run: docker compose exec -T virtual bun - < docker/check-renderer.mjs
+      - name: Check Debian security updates
+        run: |
+          for service in web worker virtual; do
+            echo "Checking $service"
+            docker compose exec -T "$service" sh < docker/check-debian.sh
+          done
+      - name: Install Grype
+        id: grype
+        uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+      - name: Scan the tested service images
+        env:
+          GRYPE: ${{ steps.grype.outputs.cmd }}
+        run: |
+          failed=0
+          for service in web worker virtual; do
+            image=$(docker compose images --quiet "$service")
+            test -n "$image"
+            echo "::group::Scanning $service ($image)"
+            "$GRYPE" "docker:$image" --only-fixed --fail-on high || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
       - if: failure()
         run: docker compose logs --tail 60
       - if: always()

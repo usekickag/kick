@@ -107,6 +107,12 @@ The bridge runs commands with your host account’s permissions, including acces
 
 A grant applies to the current or next manual run owned by the signed-in browser session. Steering from Telegram, an API-token client, or another browser session revokes the current run's grant and the run continues in Virtual. The owning browser session can explicitly enable Direct again for a browser-owned run. Runs started through connectors, schedules, or delegation use Virtual. Sign-out also revokes the grant. If the web service goes away, the worker stops accepting new Direct commands after 20 seconds without a session renewal. Commands the bridge already started can finish.
 
+## Container security updates
+
+The shared Docker build installs Debian updates for web, worker and Virtual. To refresh packages even when Docker has cached the base layer, run `docker compose build --no-cache` followed by `docker compose up -d`.
+
+CI checks the installed Debian package versions in each service and scans the three built images with Grype. Fixable high or critical findings fail the build. Dependabot checks Docker, GitHub Actions, Bun and the Rust bridge weekly.
+
 ## Verify the core
 
 With Bun 1.4.5, run `bun install --frozen-lockfile`, `bun run build`, `bun run test`, and `cargo test --manifest-path bridge/Cargo.toml`. Bun manages dependencies, scripts, the worker, and test suites. The API tests use real SQLite and loopback HTTP. They exercise separate messages, live steering, event replay, scheduled run admission, and Direct expiry. To run the native host integration test, build the bridge and set `KICK_TEST_BRIDGE_BIN` to its executable path before running the core tests.
