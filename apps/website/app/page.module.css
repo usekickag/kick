@@ -1,0 +1,166 @@
+.page {
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100dvh;
+  max-width: 1920px;
+  margin-inline: auto;
+  color: #000;
+  font: 500 15px / 19px "Funnel Sans Variable", system-ui, sans-serif;
+  text-rendering: geometricPrecision;
+  background:
+    url("/art-left.webp") 10.32% 24.51% / 37.94% auto no-repeat,
+    url("/art-right.webp") 89.3% 75.71% / 23.07% auto no-repeat;
+}
+
+.hero, .intro, .waitlist {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.hero {
+  grid-row: 2;
+  justify-self: center;
+  width: min(508px, 100% - 32px);
+  padding-bottom: 1px;
+  gap: 20px;
+}
+
+.intro {
+  gap: 10px;
+}
+
+.intro h1, .hero p {
+  margin: 0;
+}
+
+.intro h1, .intro p {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.intro h1 {
+  font: 500 min(11vw, 64px) / 1 "Funnel Display Variable", system-ui, sans-serif;
+  letter-spacing: -0.03em;
+  padding-inline-end: 0.03em;
+  white-space: nowrap;
+}
+
+.intro p {
+  font-size: clamp(17px, 4vw, 20px);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.intro u {
+  text-decoration: underline wavy 1px;
+  text-underline-offset: 1px;
+}
+
+.waitlist {
+  gap: 8px;
+  width: 100%;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: min(409px, 100%);
+  gap: 10px;
+}
+
+.email {
+  --field-shadow: 0 1px rgb(0 0 0 / 5%);
+}
+
+.email::placeholder, .consent {
+  color: rgb(0 0 0 / 25%);
+  opacity: 1;
+}
+
+.controls .join[data-accent] {
+  width: auto;
+  min-width: 111px;
+  padding-inline: 14px;
+  white-space: nowrap;
+  background-image: linear-gradient(#fff3, #fff3), linear-gradient(#fff, #000);
+  background-blend-mode: normal, soft-light;
+}
+
+.join:hover {
+  filter: brightness(0.97);
+}
+
+.waitlist p {
+  font: 400 12px / 15px "Funnel Sans Variable", system-ui, sans-serif;
+  text-wrap: balance;
+}
+
+.notice, .waitlist:focus-within .consent, .consent:hover, .email:focus::placeholder {
+  color: #555;
+}
+
+.footer {
+  grid-row: 3;
+  align-self: end;
+  padding: 30px;
+  display: grid;
+  gap: 2px;
+  font-weight: 400;
+  color: rgb(0 0 0 / 80%);
+}
+
+.footer div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.footer .links {
+  gap: 24px;
+}
+
+.footer a {
+  color: inherit;
+}
+
+@media (max-width: 1200px), (max-height: 700px) {
+  .page {
+    background-position: left 6% top 8%, right 6% bottom 10%;
+    background-size: min(55%, 38vh) auto, min(32%, 19vh) auto;
+  }
+}
+
+@media (max-width: 580px) {
+  .footer {
+    padding: 20px 16px;
+  }
+
+  .controls .email {
+    font-size: 16px;
+  }
+}
+
+@media (max-height: 580px) {
+  .page {
+    background: none;
+    grid-template-rows: 1fr auto;
+  }
+
+  .hero {
+    grid-row: 1;
+    align-self: center;
+    padding-block: 16px;
+  }
+
+  .intro h1 {
+    font-size: min(11vw, 48px);
+  }
+
+  .footer {
+    grid-row: 2;
+    padding: 0 16px 16px;
+  }
+}

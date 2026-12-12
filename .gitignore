@@ -6,6 +6,7 @@
 .kick-npm-cache/
 **/node_modules/
 **/.next/
+apps/website/out/
 **/next-env.d.ts
 **/*.tsbuildinfo
 **/target/
