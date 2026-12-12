@@ -7,6 +7,7 @@ COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 COPY package.json bun.lock ./
 COPY apps/web/package.json ./apps/web/
 COPY packages/core/package.json ./packages/core/
+COPY packages/ui/package.json ./packages/ui/
 ARG KICK_INSTALL_WORKSPACE=
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     if [ -n "$KICK_INSTALL_WORKSPACE" ]; then \
@@ -16,6 +17,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
     fi
 COPY apps/web ./apps/web
 COPY packages/core ./packages/core
+COPY packages/ui ./packages/ui
 COPY docker ./docker
 RUN mkdir -p /kick-data && chown node:node /kick-data
 

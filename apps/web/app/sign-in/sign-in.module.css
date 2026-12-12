@@ -40,16 +40,13 @@
   min-width: 0;
 }
 
-.input, .action {
+.input {
   appearance: none;
   box-sizing: border-box;
   height: 41px;
   border-radius: 999px;
   font: inherit;
   color: inherit;
-}
-
-.input {
   display: block;
   width: 100%;
   min-width: 0;
@@ -114,54 +111,13 @@
   white-space: nowrap;
 }
 
-.action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding: 10px 14px;
-  border: 1px solid rgb(0 0 0 / 5%);
-  background: linear-gradient(180deg, #fff, #000), #f3f3f3;
-  background-blend-mode: soft-light;
-  box-shadow: inset 0 -2px 4px rgb(255 255 255 / 50%);
-  cursor: pointer;
-}
-
-.submit {
-  width: 41px;
-  padding: 0;
-  background-color: #dbc9ff;
-}
-
-.action:disabled {
-  cursor: default;
-}
-
 .form[aria-busy="true"] .submit {
   cursor: wait;
 }
 
-.arrow, .key {
-  width: 19px;
-  height: 19px;
-  background: currentColor;
-}
-
-.arrow {
-  mask: url("/figma/sign-in-arrow.svg") center / contain no-repeat;
-}
-
-.key {
-  mask: url("/figma/passkey.svg") center / contain no-repeat;
-}
-
-.input:focus-visible, .action:focus-visible {
-  outline: 2px solid #4d00ff;
-  outline-offset: -3px;
-}
-
 .input:focus-visible {
-  outline-color: rgb(77 0 255 / 5%);
+  outline: 2px solid rgb(77 0 255 / 5%);
+  outline-offset: -3px;
 }
 
 .error {

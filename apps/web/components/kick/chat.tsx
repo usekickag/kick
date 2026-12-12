@@ -1,15 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent, ReactNode } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
 import type { Message } from "../../../../packages/core/src/chat.ts";
-import { Rounded } from "../ui/rounded";
+import { KickIcon, MessageBubble, RetryButton, Rounded } from "@kick/ui";
 import { kickRequest, postJson } from "./api";
 import { ComputerMode } from "./computer-mode";
 import { MessageContent } from "./message-content";
 import { ModelPicker } from "./model-picker";
 import { usePersonalChat } from "./use-personal-chat";
-import { KickIcon } from "./workspace";
 import styles from "./kick.module.css";
 
 type Submission = {
@@ -32,20 +31,6 @@ function groups(messages: Message[]) {
     else grouped.push([message]);
   }
   return grouped;
-}
-
-function Bubble({ children, enter, formatted }: { children: ReactNode; enter?: boolean; formatted?: boolean }) {
-  return <div className={styles.bubblePosition} data-enter={enter || undefined}>
-    <Rounded radius={21}>{formatted
-      ? <div className={`${styles.bubble} ${styles.markdown}`}>{children}</div>
-      : <p className={styles.bubble}>{children}</p>}</Rounded>
-  </div>;
-}
-
-function Retry({ message, onClick }: { message: string; onClick: () => void }) {
-  return <Rounded radius={21}>
-    <button type="button" className={styles.retry} onClick={onClick}>Failed · {message} <span>Retry…</span></button>
-  </Rounded>;
 }
 
 export function KickChat() {
@@ -74,9 +59,9 @@ export function KickChat() {
   const messageGroups = groups(snapshot?.messages ?? []);
   const lastMessage = snapshot?.messages.at(-1);
   const typingInLastGroup = activeRun && lastMessage?.role === "assistant" && lastMessage.run_id === activeRun.id;
-  const typingIndicator = active && <Bubble>
+  const typingIndicator = active && <MessageBubble>
     <span role="status" aria-label="Kick is working" className={styles.working}>• • •</span>
-  </Bubble>;
+  </MessageBubble>;
   const canSend = Boolean(chatId && !busy && (text.trim() || files.length));
 
   const scrollToLatest = useCallback((instant = false) => {
@@ -240,21 +225,22 @@ export function KickChat() {
           followLatest.current = distanceFromLatest < 80;
         }}>
         <div className={styles.messages} role="log" aria-label="Kick conversation" aria-live="polite">
-          {snapshot && !snapshot.messages.length && <div className={styles.group}><Bubble>hey! i’m your personal agent.</Bubble></div>}
+          {snapshot && !snapshot.messages.length && <div className={styles.group}><MessageBubble>hey! i’m your personal agent.</MessageBubble></div>}
           {messageGroups.map((group, index) => (
             <div key={group[0].id} className={styles.group} data-role={group[0].role}>
-              {group.map((message) => <Bubble key={message.id} formatted={message.role === "assistant"}
+              {group.map((message) => <MessageBubble key={message.id} formatted={message.role === "assistant"}
+                tone={message.role === "user" ? "user" : "agent"}
                 enter={initialSequence !== null && message.seq > initialSequence}>
                 <MessageContent text={message.text} formatted={message.role === "assistant"} />
-              </Bubble>)}
+              </MessageBubble>)}
               {typingInLastGroup && index === messageGroups.length - 1 && typingIndicator}
             </div>
           ))}
           {((active && !typingInLastGroup) || error || connectionError || (!active && lastRunFailed)) && <div className={styles.group}>
             {!typingInLastGroup && typingIndicator}
-            {connectionError && <Retry message={connectionError} onClick={refresh} />}
-            {error && <Retry message={error} onClick={() => failed ? void send(failed, true) : active ? void stop() : refresh()} />}
-            {!active && !error && latestRun && lastRunFailed && <Retry
+            {connectionError && <RetryButton message={connectionError} onClick={refresh} />}
+            {error && <RetryButton message={error} onClick={() => failed ? void send(failed, true) : active ? void stop() : refresh()} />}
+            {!active && !error && latestRun && lastRunFailed && <RetryButton
               message={latestRun.error ?? "The run was interrupted."} onClick={retryRun} />}
           </div>}
         </div>

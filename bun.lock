@@ -10,7 +10,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@fontsource-variable/funnel-sans": "^5.3.1",
-        "@lisse/react": "^0.7.2",
+        "@kick/ui": "workspace:*",
         "@scritto/react": "^0.1.0",
         "@simplewebauthn/browser": "14",
         "@simplewebauthn/server": "14",
@@ -42,6 +42,20 @@
       "devDependencies": {
         "@types/node": "^24.0.0",
         "typescript": "^5.9.3",
+      },
+    },
+    "packages/ui": {
+      "name": "@kick/ui",
+      "version": "0.1.0",
+      "dependencies": {
+        "@lisse/react": "^0.7.2",
+      },
+      "devDependencies": {
+        "@types/react": "^19.0.0",
+        "typescript": "^5.9.3",
+      },
+      "peerDependencies": {
+        "react": "^19.2.0",
       },
     },
   },
@@ -119,6 +133,8 @@
     "@js-temporal/polyfill": ["@js-temporal/polyfill@0.5.1", "", { "dependencies": { "jsbi": "4.3.2" } }, "sha512-hloP58zRVCRSpgDxmqCWJNlizAlUgJFqG2ypq79DCvyv9tHjRYMDOcPFjzfl/A1/YxDvRCZz8wvZvmapQnKwFQ=="],
 
     "@kick/core": ["@kick/core@workspace:packages/core"],
+
+    "@kick/ui": ["@kick/ui@workspace:packages/ui"],
 
     "@kick/web": ["@kick/web@workspace:apps/web"],
 

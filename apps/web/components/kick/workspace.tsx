@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Rounded } from "../ui/rounded";
+import { KickIcon, Rounded } from "@kick/ui";
 import styles from "./kick.module.css";
 
 const tabs = [
@@ -12,15 +12,6 @@ const tabs = [
   { id: "teams", label: "Teams", href: "/teams" },
   { id: "saves", label: "Saves", href: "/saves" },
 ] as const;
-
-type Tab = typeof tabs[number]["id"];
-
-type Icon = Tab | "computer" | "openai" | "stop" | "clip" | "play" | "sign-in-arrow";
-
-export function KickIcon({ name }: { name: Icon }) {
-  return <span aria-hidden="true" className={styles.icon}
-    style={{ maskImage: `url("/figma/${name}.svg")` }} />;
-}
 
 export function Workspace({ children }: { children?: ReactNode }) {
   const path = usePathname();

@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@fontsource-variable/funnel-sans": "^5.3.1",
-    "@lisse/react": "^0.7.2",
+    "@kick/ui": "workspace:*",
     "@scritto/react": "^0.1.0",
     "@simplewebauthn/browser": "14",
     "@simplewebauthn/server": "14",

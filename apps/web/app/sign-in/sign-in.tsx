@@ -5,7 +5,7 @@ import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequest
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Rounded } from "../../components/ui/rounded";
+import { ActionButton, KickIcon, Rounded } from "@kick/ui";
 import styles from "./sign-in.module.css";
 
 async function passkeyRequest<T>(action: string, credential?: unknown): Promise<T | undefined> {
@@ -137,23 +137,18 @@ export function SignIn({ accountName }: { accountName: string }) {
       <section className={styles.content} aria-labelledby="kick-title">
         <h1 id="kick-title">{accountName}</h1>
         {authenticated === null && (error ? (
-          <Rounded>
-            <button type="button" className={styles.action} onClick={() => void checkSession()}>Try again</button>
-          </Rounded>
+          <ActionButton onClick={() => void checkSession()}>Try again</ActionButton>
         ) : <p role="status">Checking your sign-in…</p>)}
         {authenticated === true && (
           <>
             <p role="status">{notice || "You’re signed in."}</p>
             <p><Link href="/">Continue to Kick</Link></p>
-            <Rounded>
-              <button type="button" className={styles.action} disabled={busy} onClick={() => void usePasskey(true)}>
-                <span className={styles.key} aria-hidden="true" />Add Passkey
-              </button>
-            </Rounded>
-            <Rounded>
-              <button type="button" className={styles.action} disabled={busy}
-                onClick={() => void updateSession("DELETE")}>{busy ? "Signing out…" : "Sign out"}</button>
-            </Rounded>
+            <ActionButton disabled={busy} onClick={() => void usePasskey(true)}>
+              <KickIcon name="passkey" />Add Passkey
+            </ActionButton>
+            <ActionButton disabled={busy} onClick={() => void updateSession("DELETE")}>
+              {busy ? "Signing out…" : "Sign out"}
+            </ActionButton>
           </>
         )}
         {authenticated === false && <>
@@ -168,18 +163,14 @@ export function SignIn({ accountName }: { accountName: string }) {
               <span className={styles.wrongPassword} aria-hidden="true">Wrong Password</span>
               <span className={styles.screenReaderOnly} role="status">{wrongPassword && "Wrong Password"}</span>
             </div>
-            <Rounded>
-              <button type="submit" className={`${styles.action} ${styles.submit}`} aria-label="Sign in" disabled={busy}>
-                <span className={styles.arrow} aria-hidden="true" />
-              </button>
-            </Rounded>
+            <ActionButton accent type="submit" className={styles.submit} aria-label="Sign in" disabled={busy}>
+              <KickIcon name="sign-in-arrow" />
+            </ActionButton>
           </form>
           <span className={styles.divider}>or</span>
-          <Rounded>
-            <button type="button" className={styles.action} disabled={busy} onClick={() => void usePasskey(false)}>
-              <span className={styles.key} aria-hidden="true" />Use Passkey
-            </button>
-          </Rounded>
+          <ActionButton disabled={busy} onClick={() => void usePasskey(false)}>
+            <KickIcon name="passkey" />Use Passkey
+          </ActionButton>
         </>}
         {error && <p className={styles.error} role="alert">{error}</p>}
       </section>

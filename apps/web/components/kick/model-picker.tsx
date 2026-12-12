@@ -2,9 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ModelInfo } from "../../../../packages/core/src/model.ts";
-import { Rounded } from "../ui/rounded";
+import { KickIcon, Popover, Rounded } from "@kick/ui";
 import { kickRequest, postJson } from "./api";
-import { KickIcon } from "./workspace";
 import styles from "./kick.module.css";
 
 export function ModelPicker({ model, visible, refresh }: { model: ModelInfo; visible: boolean; refresh: () => void }) {
@@ -67,25 +66,21 @@ export function ModelPicker({ model, visible, refresh }: { model: ModelInfo; vis
         <span>{model.name}</span>
       </button>
     </Rounded>
-    <div id="kick-model-picker" className={`${styles.pickerPosition} ${styles.modelPickerPosition}`} data-open={open || undefined} inert={!open}>
-      <Rounded radius={24}>
-        <div className={`${styles.picker} ${styles.modelPicker}`}>
-          <div className={styles.modelEntry}>
-            <Rounded>
-              <input ref={input} type="text" aria-label="Model ID" placeholder="Model ID..." autoComplete="off"
-                spellCheck={false} maxLength={200} disabled={busy} value={name} onChange={(event) => setName(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void save(); }
-                }} />
-            </Rounded>
-            <Rounded>
-              <button type="button" className={styles.modelApply} aria-label="Apply model" disabled={busy || !name.trim()}
-                onClick={() => void save()}><KickIcon name="sign-in-arrow" /></button>
-            </Rounded>
-          </div>
-          {error && <span className={styles.pickerNotice} role="alert">{error}</span>}
-        </div>
-      </Rounded>
-    </div>
+    <Popover id="kick-model-picker" open={open} fluid>
+      <div className={styles.modelEntry}>
+        <Rounded>
+          <input ref={input} type="text" aria-label="Model ID" placeholder="Model ID..." autoComplete="off"
+            spellCheck={false} maxLength={200} disabled={busy} value={name} onChange={(event) => setName(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void save(); }
+            }} />
+        </Rounded>
+        <Rounded>
+          <button type="button" className={styles.modelApply} aria-label="Apply model" disabled={busy || !name.trim()}
+            onClick={() => void save()}><KickIcon name="sign-in-arrow" /></button>
+        </Rounded>
+      </div>
+      {error && <span className={styles.pickerNotice} role="alert">{error}</span>}
+    </Popover>
   </div>;
 }

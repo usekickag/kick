@@ -3,11 +3,10 @@
 import Scritto from "@scritto/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
-import { Rounded } from "../ui/rounded";
+import { KickIcon, Popover, Rounded } from "@kick/ui";
 import { kickRequest, postJson } from "./api";
 import type { DirectStatus } from "./api";
 import { directMarks, sliderDuration, sliderMax, sliderPosition } from "./direct-scale";
-import { KickIcon } from "./workspace";
 import styles from "./kick.module.css";
 
 const sliderKeys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
@@ -166,74 +165,70 @@ export function ComputerMode({ chatId, controlsVisible }: { chatId: string; cont
           {active && <> · <Scritto value={timeText(remaining)} trend={-1} respectMotionPreference /></>}
         </button>
       </Rounded>
-      <div className={styles.pickerPosition} data-open={open || undefined} inert={!open}>
-        <Rounded radius={24}>
-          <section id="kick-computer-mode" className={styles.picker} aria-label="Computer mode"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") { event.preventDefault(); closePicker(); }
-            }}>
-            <div>
-              <Scritto value={pickerMode} respectMotionPreference />
-              {duration > 0 && <span className={styles.muted}>
-                {" · "}<Scritto value={timeText(duration)} trend={preview === null ? -1 : undefined} respectMotionPreference />
-              </span>}
+      <Popover as="section" open={open} id="kick-computer-mode" aria-label="Computer mode"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") { event.preventDefault(); closePicker(); }
+        }}>
+        <div>
+          <Scritto value={pickerMode} respectMotionPreference />
+          {duration > 0 && <span className={styles.muted}>
+            {" · "}<Scritto value={timeText(duration)} trend={preview === null ? -1 : undefined} respectMotionPreference />
+          </span>}
+        </div>
+        <div className={styles.slider} data-adjusting={preview !== null || undefined}
+          data-dragging={drag.current !== null || undefined}
+          style={{ "--position": position / sliderMax } as CSSProperties}>
+          <div className={styles.track} aria-hidden="true">
+            <Rounded radius={23}><div className={styles.rail} /></Rounded>
+            {position > 0 && <Rounded radius={23}><div className={styles.fill} /></Rounded>}
+            <div className={styles.markers}>
+              {directMarks.map((value) => <Rounded key={value} radius={4}><span /></Rounded>)}
             </div>
-            <div className={styles.slider} data-adjusting={preview !== null || undefined}
-              data-dragging={drag.current !== null || undefined}
-              style={{ "--position": position / sliderMax } as CSSProperties}>
-              <div className={styles.track} aria-hidden="true">
-                <Rounded radius={23}><div className={styles.rail} /></Rounded>
-                {position > 0 && <Rounded radius={23}><div className={styles.fill} /></Rounded>}
-                <div className={styles.markers}>
-                  {directMarks.map((value) => <Rounded key={value} radius={4}><span /></Rounded>)}
-                </div>
-              </div>
+          </div>
+          <Rounded>
+            <div className={styles.thumb} aria-hidden="true">
               <Rounded>
-                <div className={styles.thumb} aria-hidden="true">
-                  <Rounded>
-                    <div className={styles.thumbFace}><Rounded radius={4}><span /></Rounded></div>
-                  </Rounded>
-                </div>
+                <div className={styles.thumbFace}><Rounded radius={4}><span /></Rounded></div>
               </Rounded>
-              <input ref={slider} type="range" min={0} max={sliderMax} step={1}
-                value={Math.round(drag.current?.position ?? position)}
-                aria-label="Computer access duration"
-                aria-valuetext={duration ? `Direct · ${timeText(duration)}` : "Virtual"} aria-disabled={busy}
-                onPointerDown={(event) => {
-                  if (changing.current) { event.preventDefault(); return; }
-                  drag.current = { position: event.currentTarget.valueAsNumber, changed: false };
-                  setPreview(remaining);
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                }}
-                onChange={(event) => {
-                  if (changing.current) return;
-                  const raw = event.currentTarget.valueAsNumber;
-                  if (drag.current) {
-                    drag.current.position = raw;
-                    drag.current.changed = true;
-                    setPreview(sliderDuration(raw));
-                  } else {
-                    void commit(sliderDuration(raw));
-                  }
-                }}
-                onPointerUp={() => {
-                  const adjustment = drag.current;
-                  drag.current = null;
-                  if (adjustment?.changed) void commit(sliderDuration(adjustment.position));
-                  else setPreview(null);
-                }}
-                onPointerCancel={() => { drag.current = null; setPreview(null); }}
-                onKeyDown={sliderKeyDown}
-                onKeyUp={(event) => {
-                  if (sliderKeys.includes(event.key) && preview !== null && !drag.current) void commit(preview);
-                }} />
             </div>
-            {(error || status?.online === false) && <div role="status" className={styles.pickerNotice}>
-              {error || "The Direct bridge is offline"}
-            </div>}
-          </section>
-        </Rounded>
-      </div>
+          </Rounded>
+          <input ref={slider} type="range" min={0} max={sliderMax} step={1}
+            value={Math.round(drag.current?.position ?? position)}
+            aria-label="Computer access duration"
+            aria-valuetext={duration ? `Direct · ${timeText(duration)}` : "Virtual"} aria-disabled={busy}
+            onPointerDown={(event) => {
+              if (changing.current) { event.preventDefault(); return; }
+              drag.current = { position: event.currentTarget.valueAsNumber, changed: false };
+              setPreview(remaining);
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onChange={(event) => {
+              if (changing.current) return;
+              const raw = event.currentTarget.valueAsNumber;
+              if (drag.current) {
+                drag.current.position = raw;
+                drag.current.changed = true;
+                setPreview(sliderDuration(raw));
+              } else {
+                void commit(sliderDuration(raw));
+              }
+            }}
+            onPointerUp={() => {
+              const adjustment = drag.current;
+              drag.current = null;
+              if (adjustment?.changed) void commit(sliderDuration(adjustment.position));
+              else setPreview(null);
+            }}
+            onPointerCancel={() => { drag.current = null; setPreview(null); }}
+            onKeyDown={sliderKeyDown}
+            onKeyUp={(event) => {
+              if (sliderKeys.includes(event.key) && preview !== null && !drag.current) void commit(preview);
+            }} />
+        </div>
+        {(error || status?.online === false) && <div role="status" className={styles.pickerNotice}>
+          {error || "The Direct bridge is offline"}
+        </div>}
+      </Popover>
       {!active && finishing && <span className={styles.finishing} role="status">Direct command finishing</span>}
     </div>
   );

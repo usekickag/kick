@@ -2,7 +2,7 @@ import Markdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import styles from "./kick.module.css";
+import { MarkdownTable } from "@kick/ui";
 
 const attachment = /^Attached file: (uploads\/[\da-f-]{36}\/\d+-[^/]+)$/i;
 const artifactRoute = "/api/kick/artifacts?";
@@ -38,7 +38,7 @@ const components: Components = {
     const path = typeof children === "string" ? attachment.exec(children)?.[1] : undefined;
     return <p>{path ? <AttachmentLink path={path} /> : children}</p>;
   },
-  table({ children }) { return <div className={styles.markdownTable}><table>{children}</table></div>; },
+  table: MarkdownTable,
 };
 
 export function MessageContent({ text, formatted }: { text: string; formatted: boolean }) {

@@ -1,0 +1,123 @@
+.bubblePosition, .retry {
+  max-width: min(100%, 564px);
+}
+
+.bubblePosition {
+  position: relative;
+}
+
+.bubblePosition[data-enter] {
+  animation: message-in 180ms ease-out both;
+}
+
+@keyframes message-in {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.bubble, .retry {
+  box-sizing: border-box;
+  font: inherit;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line, rgb(0 0 0 / 5%));
+  background: var(--surface-wash, linear-gradient(180deg, #fff, #000)), var(--surface, #f3f3f3);
+  background-blend-mode: soft-light;
+  box-shadow: inset 0 -2px 4px rgb(255 255 255 / 50%);
+  color: inherit;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bubblePosition[data-tone="user"] .bubble {
+  background-color: var(--accent, #dbc9ff);
+}
+
+.bubble a {
+  color: var(--accent-strong, #4d00ff);
+}
+
+.markdown {
+  white-space: normal;
+}
+
+.markdown :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, .markdownTable, hr) {
+  margin: 0 0 0.7em;
+}
+
+.markdown :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, .markdownTable, hr):last-child {
+  margin-bottom: 0;
+}
+
+.markdown :where(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.05em;
+  line-height: inherit;
+}
+
+.markdown :where(ol, ul) {
+  padding-inline-start: 1.45em;
+}
+
+.markdown blockquote {
+  padding-inline-start: 0.7em;
+  border-inline-start: 2px solid var(--frame-line, rgb(0 0 0 / 10%));
+}
+
+.markdown code {
+  font-size: 0.9em;
+  font-family: ui-monospace, monospace;
+  background: var(--line, rgb(0 0 0 / 5%));
+}
+
+.markdown :where(pre, .markdownTable) {
+  overflow: auto;
+}
+
+.markdown pre {
+  padding: 8px;
+  background: var(--line, rgb(0 0 0 / 5%));
+  overflow-wrap: normal;
+  white-space: pre;
+}
+
+.markdown pre code {
+  background: transparent;
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown :where(td, th) {
+  padding: 3px 8px;
+  border: 1px solid var(--frame-line, rgb(0 0 0 / 10%));
+}
+
+.retry {
+  cursor: pointer;
+  background-color: var(--warning, #ffe8df);
+  color: #ff6200;
+}
+
+.retry span {
+  text-decoration: underline;
+}
+
+@media (max-width: 480px) {
+  .bubblePosition, .retry {
+    max-width: 92%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubblePosition[data-enter] {
+    animation: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .retry {
+    color: #913500;
+  }
+}
