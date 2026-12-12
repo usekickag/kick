@@ -34,7 +34,7 @@ function groups(messages: Message[]) {
 }
 
 export function KickChat() {
-  const { snapshot, initialSequence, error: connectionError, refresh } = usePersonalChat();
+  const { snapshot, initialSequence, error: connectionError, refresh, modelSaved } = usePersonalChat();
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
@@ -250,7 +250,8 @@ export function KickChat() {
           <div className={styles.controls} data-hidden={!controlsVisible || undefined} inert={!controlsVisible}>
             <div className={styles.options}>
               {chatId && <ComputerMode key={chatId} chatId={chatId} controlsVisible={controlsVisible} />}
-              {snapshot?.model && <ModelPicker model={snapshot.model} visible={controlsVisible} refresh={refresh} />}
+              {snapshot?.model && <ModelPicker model={snapshot.model} connections={snapshot.providers}
+                visible={controlsVisible} onSaved={modelSaved} />}
             </div>
             <Rounded>
               {active ? <button type="button" className={`${styles.control} ${styles.iconControl}`} aria-label="Stop"

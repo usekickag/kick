@@ -10,7 +10,19 @@ Kick is an open-source, self-hosted personal agent. The web app includes Persona
 
 Use `KICK_MODEL_PROVIDER=openai` with your model name and API key for OpenAI. For an OpenAI-compatible provider, set `KICK_MODEL_PROVIDER=compatible`, `KICK_MODEL_BASE_URL`, and `KICK_MODEL`. Set `KICK_MODEL_API_KEY` when the endpoint requires it. Choose a model with support for tool calling.
 
-Click the model name in the composer to enter a different model ID for the configured provider. The selection is saved and applies to runs as they start. A model change leaves the provider URL and key in your server configuration. In the native UI preview, restart after editing `.env` to load the provider settings. A local Ollama endpoint uses `http://127.0.0.1:11434/v1` in the preview and `http://host.docker.internal:11434/v1` in Compose.
+Click the model name in the composer to search by name or ID. The provider menu lists only configured connections. Each provider has its own credentials and model catalog. OpenRouter shows eligible models for your key under a single OpenRouter entry. Custom OpenAI-compatible endpoints also accept exact model IDs when discovery is unavailable.
+
+The original connection has ID `default`. Set `KICK_MODEL_PROVIDER_TITLE` to rename it and optionally set `KICK_MODEL_IDS` to a comma-separated list of allowed model IDs. To add connections, put a single JSON array in `KICK_MODEL_PROVIDERS` in your private `.env` and restart Kick.
+
+```dotenv
+KICK_MODEL_PROVIDERS='[{"id":"local","title":"Local","baseURL":"http://127.0.0.1:11434/v1"},{"id":"openai","type":"openai","baseURL":"https://api.openai.com/v1","apiKey":"REPLACE_WITH_YOUR_KEY"}]'
+```
+
+Give each connection a unique ID and a base URL without the final `/models`. The default type is `compatible` for Chat Completions. Use `openai` for the Responses API. An optional `models` array limits that connection to listed IDs in its catalog. Use `host.docker.internal` for host services from Compose. Compose mounts the provider array as a worker secret. The browser only receives display information and model metadata.
+
+The effort slider appears when a model reports multiple reasoning levels. Selecting a model uses its default effort. Moving the slider saves your choice for future runs. Changes leave running tasks, provider URLs and keys untouched.
+
+In the native UI preview, restart after editing `.env` to load the provider settings. A local Ollama endpoint uses `http://127.0.0.1:11434/v1` in the preview and `http://host.docker.internal:11434/v1` in Compose.
 
 Kick’s `web_search` tool uses DuckDuckGo’s HTML search and returns titles, links, and short snippets. It needs no API key or Virtual desktop. Results are cached for 15 minutes and DuckDuckGo can return a verification challenge for automated requests.
 

@@ -9,6 +9,11 @@ export function usePersonalChat() {
   const [initialSequence, setInitialSequence] = useState<number | null>(null);
   const [error, setError] = useState("");
   const refresh = useRef<() => void>(() => {});
+  const modelRevision = useRef(0);
+  const modelSaved = useCallback((model: NonNullable<Snapshot["model"]>) => {
+    modelRevision.current++;
+    setSnapshot(current => current && { ...current, model });
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -38,8 +43,13 @@ export function usePersonalChat() {
       try {
         do {
           refreshAgain = false;
+          const revision = modelRevision.current;
           const current = await kickRequest<Snapshot>("/personal", { signal: controller.signal });
           if (controller.signal.aborted) return;
+          if (revision !== modelRevision.current) {
+            refreshAgain = true;
+            continue;
+          }
           setInitialSequence((sequence) => sequence ?? current.messages.at(-1)?.seq ?? 0);
           setSnapshot(current);
           setError("");
@@ -67,5 +77,5 @@ export function usePersonalChat() {
     };
   }, []);
 
-  return { snapshot, initialSequence, error, refresh: useCallback(() => refresh.current(), []) };
+  return { snapshot, initialSequence, error, modelSaved, refresh: useCallback(() => refresh.current(), []) };
 }

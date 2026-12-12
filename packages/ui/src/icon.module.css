@@ -14,6 +14,15 @@
 .icon[data-icon="saves"] { mask-image: url("./icons/saves.svg"); }
 .icon[data-icon="computer"] { mask-image: url("./icons/computer.svg"); }
 .icon[data-icon="openai"] { mask-image: url("./icons/openai.svg"); }
+.icon[data-icon="claude"] { mask-image: url("./icons/claude.svg"); }
+.icon[data-icon="openrouter"] { mask-image: url("./icons/openrouter.svg"); }
+.icon[data-icon="googlegemini"] { mask-image: url("./icons/googlegemini.svg"); }
+.icon[data-icon="deepseek"] { mask-image: url("./icons/deepseek.svg"); }
+.icon[data-icon="mistralai"] { mask-image: url("./icons/mistralai.svg"); }
+.icon[data-icon="perplexity"] { mask-image: url("./icons/perplexity.svg"); }
+.icon[data-icon="xiaomi"] { mask-image: url("./icons/xiaomi.svg"); }
+.icon[data-icon="alibabacloud"] { mask-image: url("./icons/alibabacloud.svg"); }
+.icon:is([data-icon="openai"], [data-icon="claude"], [data-icon="openrouter"], [data-icon="googlegemini"], [data-icon="deepseek"], [data-icon="mistralai"], [data-icon="perplexity"], [data-icon="xiaomi"], [data-icon="alibabacloud"]) { background: #FFFFFF; }
 .icon[data-icon="stop"] { mask-image: url("./icons/stop.svg"); }
 .icon[data-icon="clip"] { mask-image: url("./icons/clip.svg"); }
 .icon[data-icon="play"] { mask-image: url("./icons/play.svg"); }

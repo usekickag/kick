@@ -2,7 +2,8 @@
 
 import Scritto from "@scritto/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent } from "react";
+import type { KeyboardEvent } from "react";
+import { Slider } from "./slider";
 import { KickIcon, Popover, Rounded } from "@kick/ui";
 import { kickRequest, postJson } from "./api";
 import type { DirectStatus } from "./api";
@@ -175,23 +176,7 @@ export function ComputerMode({ chatId, controlsVisible }: { chatId: string; cont
             {" · "}<Scritto value={timeText(duration)} trend={preview === null ? -1 : undefined} respectMotionPreference />
           </span>}
         </div>
-        <div className={styles.slider} data-adjusting={preview !== null || undefined}
-          data-dragging={drag.current !== null || undefined}
-          style={{ "--position": position / sliderMax } as CSSProperties}>
-          <div className={styles.track} aria-hidden="true">
-            <Rounded radius={23}><div className={styles.rail} /></Rounded>
-            {position > 0 && <Rounded radius={23}><div className={styles.fill} /></Rounded>}
-            <div className={styles.markers}>
-              {directMarks.map((value) => <Rounded key={value} radius={4}><span /></Rounded>)}
-            </div>
-          </div>
-          <Rounded>
-            <div className={styles.thumb} aria-hidden="true">
-              <Rounded>
-                <div className={styles.thumbFace}><Rounded radius={4}><span /></Rounded></div>
-              </Rounded>
-            </div>
-          </Rounded>
+        <Slider marks={directMarks} position={position / sliderMax} adjusting={preview !== null} dragging={drag.current !== null}>
           <input ref={slider} type="range" min={0} max={sliderMax} step={1}
             value={Math.round(drag.current?.position ?? position)}
             aria-label="Computer access duration"
@@ -224,7 +209,7 @@ export function ComputerMode({ chatId, controlsVisible }: { chatId: string; cont
             onKeyUp={(event) => {
               if (sliderKeys.includes(event.key) && preview !== null && !drag.current) void commit(preview);
             }} />
-        </div>
+        </Slider>
         {(error || status?.online === false) && <div role="status" className={styles.pickerNotice}>
           {error || "The Direct bridge is offline"}
         </div>}

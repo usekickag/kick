@@ -39,6 +39,9 @@ services:
       KICK_MODEL_BASE_URL: ${KICK_MODEL_BASE_URL:-}
       KICK_MODEL: ${KICK_MODEL:?Set KICK_MODEL in .env}
       KICK_MODEL_API_KEY_FILE: /run/secrets/kick_model_api_key
+      KICK_MODEL_PROVIDERS_FILE: /run/secrets/kick_model_providers
+      KICK_MODEL_PROVIDER_TITLE: ${KICK_MODEL_PROVIDER_TITLE:-}
+      KICK_MODEL_IDS: ${KICK_MODEL_IDS:-}
       KICK_TELEGRAM_BOT_TOKEN_FILE: /run/secrets/kick_telegram_bot_token
       KICK_TELEGRAM_OWNER_ID: ${KICK_TELEGRAM_OWNER_ID:-}
     secrets:
@@ -47,6 +50,7 @@ services:
       - kick_bridge_token
       - kick_virtual_token
       - kick_model_api_key
+      - kick_model_providers
       - kick_telegram_bot_token
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -93,5 +97,7 @@ secrets:
     environment: KICK_WEB_PASSWORD_HASH
   kick_model_api_key:
     environment: KICK_MODEL_API_KEY
+  kick_model_providers:
+    environment: KICK_MODEL_PROVIDERS
   kick_telegram_bot_token:
     environment: KICK_TELEGRAM_BOT_TOKEN

@@ -19,6 +19,8 @@ import { secret } from "./credentials.ts";
 import { errorResponse, hasBearer, HttpError, readBody, readJson, requireBearer, send } from "./http.ts";
 import { getSkill, saveMemory, saveSkill } from "./knowledge.ts";
 import type { ModelInfo, ModelSelection } from "./model.ts";
+import { effortLevels, modelId } from "./model-catalog.ts";
+import { providerId } from "./model-providers.ts";
 import { addToProject, createProject, project, projectMembers, setOrchestrator } from "./projects.ts";
 import { newSchedule, scheduleHistory, setSchedule } from "./schedules.ts";
 import type { VirtualClient } from "./tools.ts";
@@ -187,11 +189,32 @@ export function app({ db, virtual, apiToken, bridgeToken, browserToken = secret(
     } else {
       requireBearer(req, apiToken);
     }
+    if (area === "providers" && !key && method === "GET") {
+      send(res, 200, models?.providers ?? []);
+      return;
+    }
+    if (area === "models" && !key && method === "GET") {
+      if (!models) throw new HttpError(409, "Model selection is unavailable.");
+      send(res, 200, await models.catalog(url.searchParams.get("provider") ?? undefined));
+      return;
+    }
     if (area === "model" && !key && method === "PATCH") {
       if (!models) throw new HttpError(409, "Model selection is unavailable.");
-      const { name } = await input(req, z.object({ name: z.string().trim().min(1).max(200).regex(/^[^\p{Cc}]+$/u) }));
+      const { name, effort, providerId: requested } = await input(req, z.object({
+        name: modelId, effort: z.enum(effortLevels).optional(), providerId: providerId.optional(),
+      }));
+      const id = requested ?? models.info().providerId;
+      const provider = models.providers.find(item => item.id === id);
+      if (!provider) throw new HttpError(400, "Unknown model provider.");
+      if (!provider.manual || effort) {
+        const entry = (await models.catalog(id)).find(item => item.id === name);
+        if (!entry) throw new HttpError(400, "This model isn’t available for your key.");
+        if (effort && !entry.efforts.includes(effort)) {
+          throw new HttpError(400, "This model doesn’t support that effort level.");
+        }
+      }
       const selected = db.transaction(() => {
-        const info = models.select(name);
+        const info = models.select(name, effort, id);
         db.event(personalConversation(db).id, null, "model.changed", info);
         return info;
       });
@@ -243,7 +266,8 @@ export function app({ db, virtual, apiToken, bridgeToken, browserToken = secret(
       }
     } else if (area === "personal" && !action) {
       if (method === "GET" && !key) {
-        send(res, 200, { ...snapshot(db, personalConversation(db).id), model: models?.info() ?? model ?? null });
+        send(res, 200, { ...snapshot(db, personalConversation(db).id), model: models?.info() ?? model ?? null,
+          providers: models?.providers ?? [] });
         return;
       }
       action = key;

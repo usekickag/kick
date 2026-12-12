@@ -47,6 +47,7 @@ const defaults = {
   KICK_MODEL_BASE_URL: "http://host.docker.internal:11434/v1",
   KICK_MODEL: "",
   KICK_MODEL_API_KEY: "",
+  KICK_MODEL_PROVIDERS: "[]",
   KICK_TELEGRAM_BOT_TOKEN: "",
   KICK_TELEGRAM_OWNER_ID: "",
 };

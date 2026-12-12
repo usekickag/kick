@@ -305,6 +305,7 @@
 }
 
 .modelControl {
+  position: relative;
   min-width: 0;
 }
 
@@ -383,29 +384,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.modelEntry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 41px;
-  gap: 10px;
-  width: 100%;
-}
-
-.modelApply {
-  height: 41px;
-  color: inherit;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 1px solid var(--line);
-  background: var(--surface-wash), var(--accent);
-  background-blend-mode: soft-light;
-  cursor: pointer;
-}
-
-.modelApply:disabled {
-  cursor: default;
-}
-
 .muted, .pickerNotice, .finishing {
   color: var(--muted);
 }
@@ -455,11 +433,11 @@
 }
 
 .slider:not([data-adjusting]) .fill {
-  transition: width 120ms linear;
+  transition: width var(--slide-motion, 120ms linear);
 }
 
-.slider[data-adjusting] .thumb {
-  --thumb-slide-duration: 0ms;
+.slider[data-adjusting] {
+  --slide-motion: 0ms;
 }
 
 .markers {
@@ -485,7 +463,7 @@
   padding: 1px;
   background: linear-gradient(var(--frame-line), var(--frame-line)), var(--paper);
   scale: 1;
-  transition: left var(--thumb-slide-duration, 120ms) linear, scale var(--composer-motion) ease-out;
+  transition: left var(--slide-motion, 120ms linear), scale var(--composer-motion) ease-out;
 }
 
 .slider[data-dragging] .thumb {

@@ -6,10 +6,11 @@ import styles from "./text-field.module.css";
 
 export type TextFieldProps = Omit<ComponentProps<"input">, "type"> & {
   type?: "text" | "email" | "password" | "search" | "tel" | "url";
+  radius?: number;
 };
 
-export function TextField({ type = "text", className = "", ...props }: TextFieldProps) {
-  return <Rounded>
+export function TextField({ type = "text", radius, className = "", ...props }: TextFieldProps) {
+  return <Rounded radius={radius}>
     <input {...props} type={type} className={`${styles.field} ${className}`} />
   </Rounded>;
 }

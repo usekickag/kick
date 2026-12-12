@@ -211,6 +211,12 @@ export class Db {
     this.clock = clock;
     this.raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     this.raw.exec(schema);
+    if (!this.raw.prepare("PRAGMA table_info(model_selection)").all().some((column) => column.name === "provider_id")) {
+      this.raw.exec("ALTER TABLE model_selection ADD COLUMN provider_id TEXT NOT NULL DEFAULT 'default'");
+    }
+    if (!this.raw.prepare("PRAGMA table_info(model_selection)").all().some((column) => column.name === "effort")) {
+      this.raw.exec("ALTER TABLE model_selection ADD COLUMN effort TEXT");
+    }
     if (!this.raw.prepare("PRAGMA table_info(runs)").all().some((column) => column.name === "browser_session_id")) {
       this.raw.exec("ALTER TABLE runs ADD COLUMN browser_session_id TEXT");
     }

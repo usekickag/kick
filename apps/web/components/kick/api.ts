@@ -1,5 +1,6 @@
 import type { AgentChat, Message, Run } from "../../../../packages/core/src/chat.ts";
 import type { ModelInfo } from "../../../../packages/core/src/model.ts";
+import type { ProviderInfo } from "../../../../packages/core/src/model-providers.ts";
 
 export type Snapshot = {
   conversation: AgentChat;
@@ -7,6 +8,7 @@ export type Snapshot = {
   messages: Message[];
   runs: (Run & { error: string | null })[];
   model: ModelInfo | null;
+  providers: ProviderInfo[];
 };
 
 export type DirectStatus = {

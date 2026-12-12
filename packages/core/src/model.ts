@@ -3,11 +3,12 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { generateText, streamText, tool } from "ai";
 import type { ModelMessage, ToolSet } from "ai";
-import { z } from "zod";
 import type { ZodType } from "zod";
-import { secret } from "./credentials.ts";
+import { configuredProviders } from "./model-providers.ts";
+import type { Provider, ProviderInfo } from "./model-providers.ts";
 import type { Db } from "./database.ts";
 import { HttpError } from "./http.ts";
+import type { CatalogModel, Effort } from "./model-catalog.ts";
 
 type ToolDefinition = { description: string; inputSchema: ZodType };
 export type ModelCall = { toolCallId: string; toolName: string; input: unknown };
@@ -23,25 +24,24 @@ export type ModelDriver = (
   },
 ) => Promise<ModelStep>;
 
-const httpUrl = z.url({ protocol: /^https?$/ });
 const providerFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });
-const providerName = () => process.env.KICK_MODEL_PROVIDER?.trim() || "openai";
 
-export function modelFromEnv(name = process.env.KICK_MODEL?.trim()): ModelDriver {
-  const provider = providerName();
+export function modelFromEnv(name = process.env.KICK_MODEL?.trim(), effort?: Effort): ModelDriver {
+  return createDriver(configuredProviders().get(), name, effort);
+}
+
+function createDriver(connection: Provider, name: string | undefined, effort?: Effort): ModelDriver {
+  const { type: provider, baseURL, apiKey, router } = connection;
   if (!name) throw new Error("Set KICK_MODEL in .env to a model that supports tools");
-  if (provider !== "openai" && provider !== "compatible") {
-    throw new Error("Set KICK_MODEL_PROVIDER to openai or compatible in .env");
-  }
-  const apiKey = secret("KICK_MODEL_API_KEY");
-  if (provider === "openai" && !apiKey) throw new Error("Set KICK_MODEL_API_KEY in .env for OpenAI");
-  const url = httpUrl.safeParse(process.env.KICK_MODEL_BASE_URL?.trim());
-  if (provider === "compatible" && !url.success) {
-    throw new Error("Set KICK_MODEL_BASE_URL to an HTTP(S) provider endpoint in .env");
-  }
+  if ((provider === "openai" || router) && !apiKey) throw new Error("Set the model provider API key in .env");
   const model = provider === "openai"
-    ? createOpenAI({ apiKey, fetch: providerFetch })(name)
-    : createOpenAICompatible({ name: "kick-compatible", baseURL: url.data!, apiKey, fetch: providerFetch })(name);
+    ? createOpenAI({ apiKey, baseURL, fetch: providerFetch })(name)
+    : createOpenAICompatible({
+      name: "kick-compatible", baseURL, apiKey, fetch: providerFetch,
+      transformRequestBody: effort ? body => ({
+        ...body, ...(router ? { reasoning: { effort } } : { reasoning_effort: effort }),
+      }) : undefined,
+    })(name);
   return async ({ system, messages, tools, signal, onTextDelta }) => {
     const definitions: ToolSet = {};
     for (const [name, definition] of Object.entries(tools)) {
@@ -50,6 +50,7 @@ export function modelFromEnv(name = process.env.KICK_MODEL?.trim()): ModelDriver
 
     const options = {
       model, system, messages, tools: definitions, maxRetries: 0,
+      providerOptions: provider === "openai" && effort ? { openai: { reasoningEffort: effort } } : undefined,
       abortSignal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
     };
     if (onTextDelta) {
@@ -73,43 +74,67 @@ export function modelFromEnv(name = process.env.KICK_MODEL?.trim()): ModelDriver
   };
 }
 
-export type ModelInfo = { name: string; provider: string };
-export type ModelSelection = { info(): ModelInfo; select(name: string): ModelInfo; driver(): ModelDriver };
+export type ModelInfo = { name: string; provider: string; providerId: string; router?: boolean; effort?: Effort };
+export type ModelSelection = {
+  providers: ProviderInfo[];
+  info(): ModelInfo;
+  catalog(providerId?: string): Promise<CatalogModel[]>;
+  select(name: string, effort?: Effort, providerId?: string): ModelInfo;
+  driver(): ModelDriver;
+};
 
 export function modelSelection(db: Db, fallback?: { info: ModelInfo; driver: ModelDriver }): ModelSelection {
-  const provider = providerName();
+  const providers = configuredProviders();
   const defaultName = process.env.KICK_MODEL?.trim() || "";
-  const source = createHash("sha256").update(JSON.stringify([
-    provider, provider === "compatible" ? process.env.KICK_MODEL_BASE_URL?.trim() : null, defaultName,
-  ])).digest("hex");
-  const selected = () => db.get<{ name: string }>("SELECT name FROM model_selection WHERE slot = 1 AND source = ?", source)?.name ?? defaultName;
-  let cached: { name: string; model: ModelDriver } | undefined;
+  const sources = new Map(providers.list.map(({ id }) => {
+    const { type, baseURL } = providers.get(id);
+    // Keep the original fingerprint for existing single-provider installations.
+    return [id, createHash("sha256").update(JSON.stringify([
+      type, id === "default" && type === "openai" ? null : baseURL, defaultName,
+    ])).digest("hex")];
+  }));
+  function selected(): ModelInfo {
+    const row = db.get<{ provider_id: string; name: string; effort: Effort | null; source: string }>(
+      "SELECT provider_id, name, effort, source FROM model_selection WHERE slot = 1",
+    );
+    const saved = row && sources.get(row.provider_id) === row.source ? row : undefined;
+    const providerId = saved?.provider_id ?? "default";
+    const { type, router } = providers.get(providerId);
+    return {
+      name: saved?.name ?? defaultName, provider: type, providerId,
+      ...(router && { router }), ...(saved?.effort && { effort: saved.effort }),
+    };
+  }
+  let cached: { providerId: string; name: string; effort?: Effort; model: ModelDriver } | undefined;
 
-  function driverFor(name: string) {
-    if (cached?.name === name) return cached.model;
-    const model = modelFromEnv(name);
-    cached = { name, model };
+  function driverFor({ name, effort, providerId }: Pick<ModelInfo, "name" | "effort" | "providerId">) {
+    if (cached?.name === name && cached.effort === effort && cached.providerId === providerId) return cached.model;
+    const model = createDriver(providers.get(providerId), name, effort);
+    cached = { providerId, name, effort, model };
     return model;
   }
 
   const current = selected();
-  if (current || !fallback) driverFor(current);
+  if (current.name || !fallback) driverFor(current);
 
   return {
+    providers: providers.list,
+    catalog: (id = selected().providerId) => providers.get(id).catalog(),
     info() {
-      const name = selected();
-      return !name && fallback ? fallback.info : { name, provider };
+      const info = selected();
+      return !info.name && fallback ? fallback.info : info;
     },
     driver() {
-      const name = selected();
-      return !name && fallback ? fallback.driver : driverFor(name);
+      const info = selected();
+      return !info.name && fallback ? fallback.driver : driverFor(info);
     },
-    select(name) {
-      try { driverFor(name); }
+    select(name, effort, providerId = selected().providerId) {
+      try { driverFor({ name, effort, providerId }); }
       catch (error) { throw new HttpError(409, error instanceof Error ? error.message : "Kick’s model provider is unavailable."); }
-      db.run(`INSERT INTO model_selection (slot, source, name) VALUES (1, ?, ?)
-        ON CONFLICT(slot) DO UPDATE SET source = excluded.source, name = excluded.name`, source, name);
-      return { name, provider };
+      db.run(`INSERT INTO model_selection (slot, source, provider_id, name, effort) VALUES (1, ?, ?, ?, ?)
+        ON CONFLICT(slot) DO UPDATE SET source = excluded.source, provider_id = excluded.provider_id,
+        name = excluded.name, effort = excluded.effort`, sources.get(providerId)!, providerId, name, effort ?? null);
+      return selected();
     },
   };
 }
