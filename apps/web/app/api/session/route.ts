@@ -1,6 +1,13 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  activeSession, browserConfig, credentials, endSession, readPassword, sessionCookie, sessionJson as json, startSession,
+  activeSession,
+  browserConfig,
+  credentials,
+  endSession,
+  readPassword,
+  sessionCookie,
+  sessionJson as json,
+  startSession,
 } from "../../../lib/session.ts";
 import { passwordMatches } from "../../../lib/password.mts";
 

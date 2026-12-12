@@ -52,16 +52,21 @@ export function KickChat() {
   const manualScroll = useRef(false);
   const chatId = snapshot?.conversation.id;
   const latestRun = snapshot?.runs.at(-1);
-  const activeRun = snapshot?.runs.find((run) => ["running", "waiting"].includes(run.status))
-    ?? snapshot?.runs.find((run) => run.status === "queued");
+  const activeRun =
+    snapshot?.runs.find((run) => ["running", "waiting"].includes(run.status)) ??
+    snapshot?.runs.find((run) => run.status === "queued");
   const active = Boolean(activeRun);
   const lastRunFailed = latestRun?.status === "failed" || latestRun?.status === "interrupted";
   const messageGroups = groups(snapshot?.messages ?? []);
   const lastMessage = snapshot?.messages.at(-1);
   const typingInLastGroup = activeRun && lastMessage?.role === "assistant" && lastMessage.run_id === activeRun.id;
-  const typingIndicator = active && <MessageBubble>
-    <span role="status" aria-label="Kick is working" className={styles.working}>• • •</span>
-  </MessageBubble>;
+  const typingIndicator = active && (
+    <MessageBubble>
+      <span role="status" aria-label="Kick is working" className={styles.working}>
+        • • •
+      </span>
+    </MessageBubble>
+  );
   const canSend = Boolean(chatId && !busy && (text.trim() || files.length));
 
   const scrollToLatest = useCallback((instant = false) => {
@@ -116,14 +121,16 @@ export function KickChat() {
         if (file.size > 16 * 1024 * 1024) throw new Error(`${file.name} exceeds the 16 MB attachment limit.`);
         return { file, path: artifactPath(item.id, file, index) };
       });
-      const message = [item.text, ...attachments.map(({ path }) => `Attached file: ${path}`)].filter(Boolean).join("\n");
+      const message = [item.text, ...attachments.map(({ path }) => `Attached file: ${path}`)]
+        .filter(Boolean)
+        .join("\n");
       if (message.length > 16_000) throw new Error("Shorten the message or remove an attachment.");
       for (const { file, path } of attachments) {
         await kickRequest("/artifacts?" + new URLSearchParams({ path }), { method: "PUT", body: file });
       }
       await kickRequest("/personal/messages", postJson({ id: item.id, text: message, mode: item.mode }));
       if (clearDraft) {
-        setText((current) => current.trim() === item.text ? "" : current);
+        setText((current) => (current.trim() === item.text ? "" : current));
         setFiles((current) => current.filter((file) => !item.files.includes(file)));
       }
       refresh();
@@ -189,8 +196,13 @@ export function KickChat() {
 
   return (
     <>
-      <div ref={transcript} className={styles.transcript} data-controls-visible={controlsVisible || undefined}
-        onWheel={(event) => { if (event.deltaY !== 0) startManualScroll(); }}
+      <div
+        ref={transcript}
+        className={styles.transcript}
+        data-controls-visible={controlsVisible || undefined}
+        onWheel={(event) => {
+          if (event.deltaY !== 0) startManualScroll();
+        }}
         onPointerDown={(event) => {
           if (event.pointerType === "touch" || event.target === event.currentTarget) startManualScroll();
           else interruptAutoScroll();
@@ -223,29 +235,51 @@ export function KickChat() {
             manualScroll.current = false;
           }
           followLatest.current = distanceFromLatest < 80;
-        }}>
+        }}
+      >
         <div className={styles.messages} role="log" aria-label="Kick conversation" aria-live="polite">
-          {snapshot && !snapshot.messages.length && <div className={styles.group}><MessageBubble>hey! i’m your personal agent.</MessageBubble></div>}
+          {snapshot && !snapshot.messages.length && (
+            <div className={styles.group}>
+              <MessageBubble>hey! i’m your personal agent.</MessageBubble>
+            </div>
+          )}
           {messageGroups.map((group, index) => (
             <div key={group[0].id} className={styles.group} data-role={group[0].role}>
-              {group.map((message) => <MessageBubble key={message.id} formatted={message.role === "assistant"}
-                tone={message.role === "user" ? "user" : "agent"}
-                enter={initialSequence !== null && message.seq > initialSequence}>
-                <MessageContent text={message.text} formatted={message.role === "assistant"} />
-              </MessageBubble>)}
+              {group.map((message) => (
+                <MessageBubble
+                  key={message.id}
+                  formatted={message.role === "assistant"}
+                  tone={message.role === "user" ? "user" : "agent"}
+                  enter={initialSequence !== null && message.seq > initialSequence}
+                >
+                  <MessageContent text={message.text} formatted={message.role === "assistant"} />
+                </MessageBubble>
+              ))}
               {typingInLastGroup && index === messageGroups.length - 1 && typingIndicator}
             </div>
           ))}
-          {((active && !typingInLastGroup) || error || connectionError || (!active && lastRunFailed)) && <div className={styles.group}>
-            {!typingInLastGroup && typingIndicator}
-            {connectionError && <RetryButton message={connectionError} onClick={refresh} />}
-            {error && <RetryButton message={error} onClick={() => failed ? void send(failed, true) : active ? void stop() : refresh()} />}
-            {!active && !error && latestRun && lastRunFailed && <RetryButton
-              message={latestRun.error ?? "The run was interrupted."} onClick={retryRun} />}
-          </div>}
+          {((active && !typingInLastGroup) || error || connectionError || (!active && lastRunFailed)) && (
+            <div className={styles.group}>
+              {!typingInLastGroup && typingIndicator}
+              {connectionError && <RetryButton message={connectionError} onClick={refresh} />}
+              {error && (
+                <RetryButton
+                  message={error}
+                  onClick={() => (failed ? void send(failed, true) : active ? void stop() : refresh())}
+                />
+              )}
+              {!active && !error && latestRun && lastRunFailed && (
+                <RetryButton message={latestRun.error ?? "The run was interrupted."} onClick={retryRun} />
+              )}
+            </div>
+          )}
         </div>
       </div>
-      <div ref={composerPosition} className={styles.composerPosition} data-controls-visible={controlsVisible || undefined}>
+      <div
+        ref={composerPosition}
+        className={styles.composerPosition}
+        data-controls-visible={controlsVisible || undefined}
+      >
         <form className={styles.composer} onSubmit={submit}>
           <div className={styles.controls} data-hidden={!controlsVisible || undefined} inert={!controlsVisible}>
             <div className={styles.options}>
@@ -253,34 +287,82 @@ export function KickChat() {
               {snapshot?.model && <ModelPicker model={snapshot.model} visible={controlsVisible} refresh={refresh} />}
             </div>
             <Rounded>
-              {active ? <button type="button" className={`${styles.control} ${styles.iconControl}`} aria-label="Stop"
-                onClick={() => void stop()} disabled={stopping || Boolean(activeRun?.stop_requested)}><KickIcon name="stop" /></button>
-                : <button type="submit" className={`${styles.control} ${styles.iconControl}`} aria-label="Send"
-                  disabled={!canSend}><KickIcon name="play" /></button>}
+              {active ? (
+                <button
+                  type="button"
+                  className={`${styles.control} ${styles.iconControl}`}
+                  aria-label="Stop"
+                  onClick={() => void stop()}
+                  disabled={stopping || Boolean(activeRun?.stop_requested)}
+                >
+                  <KickIcon name="stop" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className={`${styles.control} ${styles.iconControl}`}
+                  aria-label="Send"
+                  disabled={!canSend}
+                >
+                  <KickIcon name="play" />
+                </button>
+              )}
             </Rounded>
           </div>
-          {!!files.length && <div className={styles.attachments}>
-            {files.map((file, index) => <Rounded key={index} radius={21}>
-              <button type="button" className={styles.control} aria-label={`Remove ${file.name}`}
-                onClick={() => setFiles((current) => current.filter((_, n) => n !== index))}>{file.name} ×</button>
-            </Rounded>)}
-          </div>}
+          {!!files.length && (
+            <div className={styles.attachments}>
+              {files.map((file, index) => (
+                <Rounded key={index} radius={21}>
+                  <button
+                    type="button"
+                    className={styles.control}
+                    aria-label={`Remove ${file.name}`}
+                    onClick={() => setFiles((current) => current.filter((_, n) => n !== index))}
+                  >
+                    {file.name} ×
+                  </button>
+                </Rounded>
+              ))}
+            </div>
+          )}
           <Rounded radius={25}>
             <div className={styles.composerBar}>
-              <input ref={attachmentInput} type="file" multiple hidden onChange={(event) => {
-                const next = Array.from(event.currentTarget.files ?? []);
-                event.currentTarget.value = "";
-                setFiles((current) => [...current, ...next]);
-              }} />
+              <input
+                ref={attachmentInput}
+                type="file"
+                multiple
+                hidden
+                onChange={(event) => {
+                  const next = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = "";
+                  setFiles((current) => [...current, ...next]);
+                }}
+              />
               <Rounded>
-                <button type="button" className={styles.attachment} aria-label="Attach files"
-                  onClick={() => attachmentInput.current?.click()} disabled={!chatId}><KickIcon name="clip" /></button>
+                <button
+                  type="button"
+                  className={styles.attachment}
+                  aria-label="Attach files"
+                  onClick={() => attachmentInput.current?.click()}
+                  disabled={!chatId}
+                >
+                  <KickIcon name="clip" />
+                </button>
               </Rounded>
               <Rounded radius={21}>
-                <textarea aria-label="Message" enterKeyHint="send" placeholder="Message…" rows={1}
-                  maxLength={16_000} value={text} onChange={(event) => setText(event.currentTarget.value)}
-                  onFocus={showControls} onClick={showControls}
-                  onKeyDown={composerKeyDown} className={styles.input} />
+                <textarea
+                  aria-label="Message"
+                  enterKeyHint="send"
+                  placeholder="Message…"
+                  rows={1}
+                  maxLength={16_000}
+                  value={text}
+                  onChange={(event) => setText(event.currentTarget.value)}
+                  onFocus={showControls}
+                  onClick={showControls}
+                  onKeyDown={composerKeyDown}
+                  className={styles.input}
+                />
               </Rounded>
             </div>
           </Rounded>

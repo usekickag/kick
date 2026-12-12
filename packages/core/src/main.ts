@@ -13,7 +13,9 @@ const apiToken = requiredSecret("KICK_API_TOKEN");
 const browserToken = secret("KICK_BROWSER_TOKEN");
 const bridgeToken = requiredSecret("KICK_BRIDGE_TOKEN");
 const virtualToken = requiredSecret("KICK_VIRTUAL_TOKEN");
-const tokens = browserToken ? [apiToken, browserToken, bridgeToken, virtualToken] : [apiToken, bridgeToken, virtualToken];
+const tokens = browserToken
+  ? [apiToken, browserToken, bridgeToken, virtualToken]
+  : [apiToken, bridgeToken, virtualToken];
 if (new Set(tokens).size !== tokens.length || tokens.some((value) => value.length < 24)) {
   throw new Error("Configure distinct Kick tokens of at least 24 characters");
 }
@@ -24,7 +26,11 @@ const virtual = new VirtualClient(process.env.KICK_VIRTUAL_URL ?? "http://127.0.
 const telegram = telegramFromEnv(db, (input) => models.driver()(input));
 const runner = new Runner(db, models, virtual, telegram?.draftFor.bind(telegram));
 const server = app({
-  db, virtual, apiToken, bridgeToken, browserToken,
+  db,
+  virtual,
+  apiToken,
+  bridgeToken,
+  browserToken,
   models,
 });
 
@@ -34,10 +40,18 @@ server.listen(Number(process.env.KICK_WORKER_PORT ?? 4311), process.env.KICK_WOR
   tickDirect(db);
   telegram?.start();
   setInterval(() => {
-    try { runner.tick(); } catch (error) { console.error("Runner tick failed", error); }
+    try {
+      runner.tick();
+    } catch (error) {
+      console.error("Runner tick failed", error);
+    }
   }, 160);
   setInterval(() => {
-    try { dispatchDue(db); tickDirect(db); }
-    catch (error) { console.error("Background dispatch failed", error); }
+    try {
+      dispatchDue(db);
+      tickDirect(db);
+    } catch (error) {
+      console.error("Background dispatch failed", error);
+    }
   }, 500);
 });

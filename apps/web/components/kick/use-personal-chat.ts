@@ -20,7 +20,10 @@ export function usePersonalChat() {
     function connect(current: Snapshot) {
       stream?.close();
       stream = new EventSource(`/api/kick/conversations/${current.conversation.id}/events?after=${current.cursor}`);
-      stream.onopen = () => { clearTimeout(retry); void sync(); };
+      stream.onopen = () => {
+        clearTimeout(retry);
+        void sync();
+      };
       stream.onmessage = (event: MessageEvent<string>) => {
         const { type } = JSON.parse(event.data) as { type: string };
         if (type === "message.created" || type === "model.changed" || type.startsWith("run.")) void sync();
@@ -33,7 +36,10 @@ export function usePersonalChat() {
     }
 
     async function sync() {
-      if (refreshing) { refreshAgain = true; return; }
+      if (refreshing) {
+        refreshAgain = true;
+        return;
+      }
       refreshing = true;
       try {
         do {

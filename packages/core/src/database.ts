@@ -125,7 +125,12 @@ CREATE INDEX IF NOT EXISTS telegram_inline_queue ON telegram_inline(bot, status,
 export const personalAgentId = "kick";
 
 function migrateAgentChats(raw: DatabaseSync, now: number) {
-  if (!raw.prepare("PRAGMA table_info(projects)").all().some((column) => column.name === "orchestrator_agent_id")) {
+  if (
+    !raw
+      .prepare("PRAGMA table_info(projects)")
+      .all()
+      .some((column) => column.name === "orchestrator_agent_id")
+  ) {
     raw.exec("ALTER TABLE projects ADD COLUMN orchestrator_agent_id TEXT REFERENCES agents(id)");
   }
   raw.exec(`CREATE TRIGGER IF NOT EXISTS projects_orchestrator_member
@@ -134,17 +139,29 @@ function migrateAgentChats(raw: DatabaseSync, now: number) {
       SELECT 1 FROM project_agents WHERE project_id = NEW.id AND agent_id = NEW.orchestrator_agent_id
     ) BEGIN SELECT RAISE(ABORT, 'The orchestrator must be a project member'); END;`);
   for (const table of ["conversations", "memory"]) {
-    if (!raw.prepare("PRAGMA table_info(" + table + ")").all().some((column) => column.name === "agent_id")) {
+    if (
+      !raw
+        .prepare("PRAGMA table_info(" + table + ")")
+        .all()
+        .some((column) => column.name === "agent_id")
+    ) {
       raw.exec("ALTER TABLE " + table + " ADD COLUMN agent_id TEXT REFERENCES agents(id)");
     }
   }
-  if (!raw.prepare("PRAGMA table_info(messages)").all().some((column) => column.name === "author_agent_id")) {
+  if (
+    !raw
+      .prepare("PRAGMA table_info(messages)")
+      .all()
+      .some((column) => column.name === "author_agent_id")
+  ) {
     raw.exec("ALTER TABLE messages ADD COLUMN author_agent_id TEXT REFERENCES agents(id)");
   }
   raw.prepare("INSERT OR IGNORE INTO agents VALUES (?, 'Kick', 'personal', ?)").run(personalAgentId, now);
   raw.prepare("UPDATE memory SET agent_id = ? WHERE agent_id IS NULL").run(personalAgentId);
 
-  const legacyTelegram = raw.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'telegram_rooms'").get();
+  const legacyTelegram = raw
+    .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'telegram_rooms'")
+    .get();
   if (legacyTelegram) {
     // Adopt the outstanding delivery cursor before Telegram conversations are merged.
     raw.exec(`INSERT OR IGNORE INTO telegram_run_routes(bot, run_id, chat, thread, cursor, delivered_parts)
@@ -163,12 +180,15 @@ function migrateAgentChats(raw: DatabaseSync, now: number) {
 
   const singleton = raw.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'personal_chat'").get();
   const prior = singleton && raw.prepare("SELECT conversation_id AS id FROM personal_chat WHERE slot = 1").get();
-  const existing = raw.prepare("SELECT id FROM conversations WHERE agent_id = ?").get(personalAgentId)
-    ?? prior
-    ?? raw.prepare(`SELECT c.id FROM conversations c WHERE c.agent_id IS NULL
+  const existing =
+    raw.prepare("SELECT id FROM conversations WHERE agent_id = ?").get(personalAgentId) ??
+    prior ??
+    raw
+      .prepare(`SELECT c.id FROM conversations c WHERE c.agent_id IS NULL
       ORDER BY EXISTS (SELECT 1 FROM schedules s WHERE s.conversation_id = c.id),
         NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id),
-        c.created_at, c.rowid LIMIT 1`).get();
+        c.created_at, c.rowid LIMIT 1`)
+      .get();
   const id = typeof existing?.id === "string" ? existing.id : randomUUID();
   raw.exec("DROP TRIGGER IF EXISTS conversations_single;");
   if (singleton) raw.exec("DROP TABLE personal_chat;");
@@ -176,12 +196,18 @@ function migrateAgentChats(raw: DatabaseSync, now: number) {
   else raw.prepare("UPDATE conversations SET agent_id = ? WHERE id = ?").run(personalAgentId, id);
   if (raw.prepare("SELECT id FROM conversations WHERE agent_id IS NULL LIMIT 1").get()) {
     const legacy = "(SELECT id FROM conversations WHERE agent_id IS NULL)";
-    raw.exec("INSERT OR IGNORE INTO legacy_chat_aliases SELECT id, title, created_at FROM conversations WHERE agent_id IS NULL");
-    raw.prepare(`UPDATE events SET data = json_set(data, '$.conversation_id', ?)
-      WHERE conversation_id IN ${legacy} AND type = 'message.created'`).run(id);
+    raw.exec(
+      "INSERT OR IGNORE INTO legacy_chat_aliases SELECT id, title, created_at FROM conversations WHERE agent_id IS NULL",
+    );
+    raw
+      .prepare(`UPDATE events SET data = json_set(data, '$.conversation_id', ?)
+      WHERE conversation_id IN ${legacy} AND type = 'message.created'`)
+      .run(id);
     // Host access granted to a previous chat must be issued again for the shared transcript.
-    raw.prepare(`UPDATE direct_grants SET revoked_at = coalesce(revoked_at, ?)
-      WHERE conversation_id IN ${legacy} AND closed_at IS NULL`).run(now);
+    raw
+      .prepare(`UPDATE direct_grants SET revoked_at = coalesce(revoked_at, ?)
+      WHERE conversation_id IN ${legacy} AND closed_at IS NULL`)
+      .run(now);
     for (const table of ["runs", "messages", "events", "schedules", "direct_grants"]) {
       raw.prepare("UPDATE " + table + " SET conversation_id = ? WHERE conversation_id IN " + legacy).run(id);
     }
@@ -211,10 +237,20 @@ export class Db {
     this.clock = clock;
     this.raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     this.raw.exec(schema);
-    if (!this.raw.prepare("PRAGMA table_info(runs)").all().some((column) => column.name === "browser_session_id")) {
+    if (
+      !this.raw
+        .prepare("PRAGMA table_info(runs)")
+        .all()
+        .some((column) => column.name === "browser_session_id")
+    ) {
       this.raw.exec("ALTER TABLE runs ADD COLUMN browser_session_id TEXT");
     }
-    if (!this.raw.prepare("PRAGMA table_info(direct_grants)").all().some((column) => column.name === "browser_session_id")) {
+    if (
+      !this.raw
+        .prepare("PRAGMA table_info(direct_grants)")
+        .all()
+        .some((column) => column.name === "browser_session_id")
+    ) {
       this.raw.exec(`BEGIN;
         ALTER TABLE direct_grants ADD COLUMN browser_session_id TEXT;
         ALTER TABLE direct_grants ADD COLUMN browser_valid_until INTEGER;
@@ -250,7 +286,11 @@ export class Db {
   event(conversation: string, run: string | null, type: string, data: unknown) {
     this.run(
       "INSERT INTO events(conversation_id, run_id, type, data, created_at) VALUES (?, ?, ?, ?, ?)",
-      conversation, run, type, JSON.stringify(data), this.clock(),
+      conversation,
+      run,
+      type,
+      JSON.stringify(data),
+      this.clock(),
     );
   }
 }

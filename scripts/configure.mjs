@@ -10,7 +10,10 @@ const envFile = new URL("../.env", import.meta.url);
 const [mode, usernameArg, ...extra] = process.argv.slice(2);
 const setUsername = mode === "--set-username";
 const rotate = mode === "--set-web-password" || mode === "--reset-web-password";
-if (extra.length || (setUsername ? !usernameArg?.trim() : usernameArg !== undefined || (mode !== undefined && !rotate))) {
+if (
+  extra.length ||
+  (setUsername ? !usernameArg?.trim() : usernameArg !== undefined || (mode !== undefined && !rotate))
+) {
   console.error("Usage: bun run configure [--set-username <name> | --set-web-password | --reset-web-password]");
   process.exit(1);
 }
@@ -53,11 +56,17 @@ const defaults = {
 
 function removeSetting(source, name) {
   const before = parseEnv(source);
-  const entry = new RegExp(String.raw`^[\t ]*(?:export[\t ]+)?${name}[\t ]*=[\t ]*(?:"[^"]*"|'[^']*'|\x60[^\x60]*\x60|[^\r\n]*?)[\t ]*(?:#[^\r\n]*)?(?:\r?\n|$)`, "gm");
+  const entry = new RegExp(
+    String.raw`^[\t ]*(?:export[\t ]+)?${name}[\t ]*=[\t ]*(?:"[^"]*"|'[^']*'|\x60[^\x60]*\x60|[^\r\n]*?)[\t ]*(?:#[^\r\n]*)?(?:\r?\n|$)`,
+    "gm",
+  );
   const updated = source.replace(entry, "");
   const after = parseEnv(updated);
-  if (Object.hasOwn(after, name) || Object.entries(before).some(([key, value]) => key !== name && after[key] !== value) ||
-      Object.keys(after).some((key) => !Object.hasOwn(before, key))) {
+  if (
+    Object.hasOwn(after, name) ||
+    Object.entries(before).some(([key, value]) => key !== name && after[key] !== value) ||
+    Object.keys(after).some((key) => !Object.hasOwn(before, key))
+  ) {
     throw new Error("Could not safely replace " + name + " in .env. The file was left intact.");
   }
   return updated;
@@ -69,7 +78,11 @@ async function promptPassword(apiToken) {
   }
   const prompt = createInterface({
     input: process.stdin,
-    output: new Writable({ write(_chunk, _encoding, done) { done(); } }),
+    output: new Writable({
+      write(_chunk, _encoding, done) {
+        done();
+      },
+    }),
     terminal: true,
     historySize: 0,
   });
@@ -100,10 +113,13 @@ if (stored && !parsePasswordHash(stored) && !rotate) {
   throw new Error("KICK_WEB_PASSWORD_HASH is invalid. Run bun run configure --set-web-password to replace it.");
 }
 const apiToken = (configured.KICK_API_TOKEN ?? defaults.KICK_API_TOKEN).trim();
-const chosen = mode === "--set-web-password" ? await promptPassword(apiToken).catch((error) => {
-  console.error(error.message);
-  process.exit(1);
-}) : undefined;
+const chosen =
+  mode === "--set-web-password"
+    ? await promptPassword(apiToken).catch((error) => {
+        console.error(error.message);
+        process.exit(1);
+      })
+    : undefined;
 const reuseLegacy = !rotate && previous?.length >= 24 && previous !== apiToken;
 const generated = !chosen && (rotate || (!stored && !reuseLegacy)) ? token() : undefined;
 const nextHash = stored && !rotate ? stored : await hashPassword(chosen ?? generated ?? previous);
@@ -115,8 +131,9 @@ if (usernameValue !== undefined && configured[accountName] !== username) {
 }
 
 const settings = parseEnv(next);
-const missing = Object.entries({ ...defaults, [hash]: nextHash, [accountName]: usernameValue })
-  .filter(([name, value]) => value !== undefined && !Object.hasOwn(settings, name));
+const missing = Object.entries({ ...defaults, [hash]: nextHash, [accountName]: usernameValue }).filter(
+  ([name, value]) => value !== undefined && !Object.hasOwn(settings, name),
+);
 if (missing.length) {
   const newline = next.includes("\r\n") ? "\r\n" : "\n";
   if (next && !next.endsWith("\n")) next += newline;

@@ -7,10 +7,28 @@ import test from "node:test";
 import type { ModelMessage } from "ai";
 import { Db } from "../src/database.ts";
 import {
-  addMessage, agentConversation, claimRun, createTeamAgent, history, personalConversation,
-  recoverRuns, searchMessages, setRunState, snapshot, submit,
+  addMessage,
+  agentConversation,
+  claimRun,
+  createTeamAgent,
+  history,
+  personalConversation,
+  recoverRuns,
+  searchMessages,
+  setRunState,
+  snapshot,
+  submit,
 } from "../src/chat.ts";
-import { availableGrant, claimCommand, getCommandResult, hello, newGrant, queueHostCommand, reportCommand, tickDirect } from "../src/direct.ts";
+import {
+  availableGrant,
+  claimCommand,
+  getCommandResult,
+  hello,
+  newGrant,
+  queueHostCommand,
+  reportCommand,
+  tickDirect,
+} from "../src/direct.ts";
 import { explicitMemory, memoryContext, saveMemory, saveSkill } from "../src/knowledge.ts";
 import { dispatchDue, getSchedule, newSchedule, scheduleHistory, setSchedule } from "../src/schedules.ts";
 import { Runner } from "../src/runner.ts";
@@ -51,7 +69,10 @@ test("a queued follow-up is the current prompt after the earlier run finishes", 
   addMessage(db, first, "assistant", "result", "First result");
   setRunState(db, first, "completed");
   const next = claimRun(db)!;
-  assert.deepEqual(history(db, next).map(({ text }) => text), ["First task", "First result", "Second task"]);
+  assert.deepEqual(
+    history(db, next).map(({ text }) => text),
+    ["First task", "First result", "Second task"],
+  );
   db.raw.close();
 });
 
@@ -59,15 +80,24 @@ test("steering supersedes unstarted tool calls and preserves separate assistant 
   const db = new Db(":memory:");
   const room = personalConversation(db);
   const skill = saveSkill(db, { name: "Report", markdown: "Use short summaries." });
-  const first = submit(db, room.id, { id: randomUUID(), text: "Make a long report.", mode: "steer", skillId: skill.id });
+  const first = submit(db, room.id, {
+    id: randomUUID(),
+    text: "Make a long report.",
+    mode: "steer",
+    skillId: skill.id,
+  });
   const run = claimRun(db)!;
   assert.equal(run.id, first.runId);
   let release: () => void = () => {};
   let reached: () => void = () => {};
-  const entered = new Promise<void>((resolve) => { reached = resolve; });
-  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const entered = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const writeInputs: unknown[] = [];
-  const virtual = new class extends VirtualClient {
+  const virtual = new (class extends VirtualClient {
     override async execute(_run: unknown, input: unknown) {
       writeInputs.push(input);
       reached();
@@ -75,8 +105,10 @@ test("steering supersedes unstarted tool calls and preserves separate assistant 
       return { result: true };
     }
 
-    override async request() { return Response.json({ ok: true }); }
-  }("http://unused", "");
+    override async request() {
+      return Response.json({ ok: true });
+    }
+  })("http://unused", "");
   const calls: ModelCall[] = [
     { toolCallId: "ack", toolName: "send_message", input: { text: "I’ll inspect the files.", kind: "message" } },
     { toolCallId: "read", toolName: "virtual", input: { action: "read", path: "sample.txt" } },
@@ -87,22 +119,31 @@ test("steering supersedes unstarted tool calls and preserves separate assistant 
     turns++;
     assert.match(system, /Use short summaries/);
     if (turns === 1) {
-      const assistant: ModelMessage = { role: "assistant", content: calls.map((call) => ({ ...call, type: "tool-call" })) };
+      const assistant: ModelMessage = {
+        role: "assistant",
+        content: calls.map((call) => ({ ...call, type: "tool-call" })),
+      };
       return { text: "", calls, messages: [assistant] };
     }
     assert.ok(messages.some((item) => item.role === "user" && item.content === "Make it brief."));
     return { text: "Here is the brief report.", calls: [], messages: [] };
   };
   const completion = new Runner(db, model, virtual).perform(run, new AbortController().signal);
-  await Promise.race([entered, sleep(1000).then(() => { throw new Error("Virtual was not reached"); })]);
+  await Promise.race([
+    entered,
+    sleep(1000).then(() => {
+      throw new Error("Virtual was not reached");
+    }),
+  ]);
   submit(db, room.id, { id: randomUUID(), text: "Make it brief.", mode: "steer" });
   release();
   await completion;
   assert.equal(writeInputs.length, 1);
   const result = snapshot(db, room.id);
-  assert.deepEqual(result.messages.map((item) => (item as { text: string }).text), [
-    "Make a long report.", "I’ll inspect the files.", "Make it brief.", "Here is the brief report.",
-  ]);
+  assert.deepEqual(
+    result.messages.map((item) => (item as { text: string }).text),
+    ["Make a long report.", "I’ll inspect the files.", "Make it brief.", "Here is the brief report."],
+  );
   assert.equal(db.get<{ status: string }>("SELECT status FROM runs WHERE id = ?", run.id)?.status, "completed");
   assert.ok(db.get("SELECT id FROM events WHERE type = 'steering.applied' AND run_id = ?", run.id));
   db.raw.close();
@@ -117,7 +158,9 @@ test("Kick sends distinct chat bubbles in order without repeating one as the fin
     const virtual = new VirtualClient("http://unused", "", false);
     const bubbles = ["the first gets to the point faster.", "the second gives a bit more background."];
     const calls: ModelCall[] = bubbles.map((text, index) => ({
-      toolCallId: `bubble-${index}`, toolName: "send_message", input: { kind: "message", text },
+      toolCallId: `bubble-${index}`,
+      toolName: "send_message",
+      input: { kind: "message", text },
     }));
     const model: ModelDriver = async ({ system, messages, tools }) => {
       assert.match(system, /Default to lowercase in casual prose/);
@@ -131,12 +174,22 @@ test("Kick sends distinct chat bubbles in order without repeating one as the fin
       if (messages.at(-1)?.role === "tool") {
         return { text: bubbles[0], calls: [], messages: [] };
       }
-      return { text: "", calls, messages: [{ role: "assistant", content: calls.map((call) => ({ ...call, type: "tool-call" })) }] };
+      return {
+        text: "",
+        calls,
+        messages: [{ role: "assistant", content: calls.map((call) => ({ ...call, type: "tool-call" })) }],
+      };
     };
 
     await new Runner(db, model, virtual).perform(run, new AbortController().signal);
-    const sent = db.all<{ text: string }>("SELECT text FROM messages WHERE run_id = ? AND role = 'assistant' ORDER BY seq", run.id);
-    assert.deepEqual(sent.map(({ text }) => text), bubbles);
+    const sent = db.all<{ text: string }>(
+      "SELECT text FROM messages WHERE run_id = ? AND role = 'assistant' ORDER BY seq",
+      run.id,
+    );
+    assert.deepEqual(
+      sent.map(({ text }) => text),
+      bubbles,
+    );
     assert.equal(db.get<{ status: string }>("SELECT status FROM runs WHERE id = ?", run.id)?.status, "completed");
   } finally {
     db.raw.close();
@@ -158,7 +211,8 @@ test("Kick sees Direct become available after a grant and a reply", async () => 
       }
       assert.match(system, /choose Direct and a duration in the web composer/);
       const call: ModelCall = {
-        toolCallId: "access-request", toolName: "send_message",
+        toolCallId: "access-request",
+        toolName: "send_message",
         input: { kind: "question", text: "can you turn on Direct and tell me when it’s ready?" },
       };
       return { text: "", calls: [call], messages: [{ role: "assistant", content: [{ ...call, type: "tool-call" }] }] };
@@ -174,7 +228,10 @@ test("Kick sees Direct become available after a grant and a reply", async () => 
       submit(db, room.id, { id: randomUUID(), text: "enabled", mode: "steer" }, browser.id);
       await completion;
       assert.equal(status(), "completed");
-      assert.equal(db.get<{ text: string }>("SELECT text FROM messages ORDER BY seq DESC LIMIT 1")?.text, "i have Direct access now.");
+      assert.equal(
+        db.get<{ text: string }>("SELECT text FROM messages ORDER BY seq DESC LIMIT 1")?.text,
+        "i have Direct access now.",
+      );
     } finally {
       stop.abort();
       await completion;
@@ -188,8 +245,12 @@ test("a scheduled occurrence creates one run and keeps local hour across dayligh
   let clock = Date.parse("2027-03-12T00:00:00Z");
   const db = new Db(":memory:", () => clock);
   const rule = newSchedule(db, {
-    title: "Daily report", prompt: "Prepare report", cadence: "daily",
-    date: "2027-03-13", time: "09:00", zone: "America/New_York",
+    title: "Daily report",
+    prompt: "Prepare report",
+    cadence: "daily",
+    date: "2027-03-13",
+    time: "09:00",
+    zone: "America/New_York",
   });
   assert.equal(rule.conversation_id, personalConversation(db).id);
   assert.equal(db.all("SELECT id FROM conversations").length, 1);
@@ -217,8 +278,13 @@ test("a saved schedule, skill, and memory work together after reopening SQLite",
     saveMemory(db, "Reports start with a short summary.");
     const skill = saveSkill(db, { name: "Report", markdown: "List completed work." });
     const rule = newSchedule(db, {
-      title: "Monday report", prompt: "Write this week's report", skillId: skill.id,
-      cadence: "weekly", date: "2027-01-04", time: "09:00", zone: "UTC",
+      title: "Monday report",
+      prompt: "Write this week's report",
+      skillId: skill.id,
+      cadence: "weekly",
+      date: "2027-01-04",
+      time: "09:00",
+      zone: "UTC",
     });
     db.raw.close();
     db = new Db(filename, () => now);
@@ -229,9 +295,11 @@ test("a saved schedule, skill, and memory work together after reopening SQLite",
     dispatchDue(db);
     dispatchDue(db);
     const run = claimRun(db)!;
-    const virtual = new class extends VirtualClient {
-      override async request() { return Response.json({ ok: true }); }
-    }("http://unused", "");
+    const virtual = new (class extends VirtualClient {
+      override async request() {
+        return Response.json({ ok: true });
+      }
+    })("http://unused", "");
     const provider: ModelDriver = async ({ system, tools }) => {
       assert.match(system, /Reports start with a short summary\./);
       assert.match(system, /List completed work\./);
@@ -240,7 +308,10 @@ test("a saved schedule, skill, and memory work together after reopening SQLite",
     };
     await new Runner(db, provider, virtual).perform(run, new AbortController().signal);
     const occurrences = scheduleHistory(db, rule.id) as { status: string }[];
-    assert.deepEqual(occurrences.map((entry) => entry.status), ["completed"]);
+    assert.deepEqual(
+      occurrences.map((entry) => entry.status),
+      ["completed"],
+    );
     assert.equal(searchMessages(db, "completed work").length, 1);
   } finally {
     db.raw.close();
@@ -283,8 +354,10 @@ test("each Team agent has exactly one chat and its own model memory", async () =
   const chat = agentConversation(db, team.id);
   assert.equal(chat.id, team.chat_id);
   assert.notEqual(chat.id, personal.id);
-  assert.throws(() => db.run("INSERT INTO conversations VALUES (?, 'Duplicate', ?, ?)",
-    randomUUID(), db.clock(), team.id), /UNIQUE constraint/);
+  assert.throws(
+    () => db.run("INSERT INTO conversations VALUES (?, 'Duplicate', ?, ?)", randomUUID(), db.clock(), team.id),
+    /UNIQUE constraint/,
+  );
   saveMemory(db, "A preference for Kick.");
   saveMemory(db, "A preference for Research.", { agentId: team.id });
   submit(db, personal.id, { id: randomUUID(), text: "A private Kick prompt.", mode: "steer" });
@@ -292,9 +365,11 @@ test("each Team agent has exactly one chat and its own model memory", async () =
   assert.equal(kickRun.conversation_id, personal.id);
   setRunState(db, kickRun, "completed");
   submit(db, chat.id, { id: randomUUID(), text: "Start research.", mode: "steer" });
-  const virtual = new class extends VirtualClient {
-    override async request() { return Response.json({ ok: true }); }
-  }("http://unused", "");
+  const virtual = new (class extends VirtualClient {
+    override async request() {
+      return Response.json({ ok: true });
+    }
+  })("http://unused", "");
   const run = claimRun(db)!;
   assert.equal(run.conversation_id, chat.id);
   let observed: Parameters<ModelDriver>[0] | undefined;
@@ -320,7 +395,10 @@ test("legacy chat history is consolidated under Kick without losing replies or m
     const first = submit(db, kick.id, { id: "legacy-first", text: "Web history", mode: "steer" });
     const webRun = db.get<NonNullable<ReturnType<typeof claimRun>>>("SELECT * FROM runs WHERE id = ?", first.runId)!;
     const second = submit(db, old.chat_id, { id: "legacy-second", text: "Telegram history", mode: "steer" });
-    const telegramRun = db.get<NonNullable<ReturnType<typeof claimRun>>>("SELECT * FROM runs WHERE id = ?", second.runId)!;
+    const telegramRun = db.get<NonNullable<ReturnType<typeof claimRun>>>(
+      "SELECT * FROM runs WHERE id = ?",
+      second.runId,
+    )!;
     setRunState(db, webRun, "completed");
     const cursor = db.get<{ id: number }>("SELECT max(id) AS id FROM events")!.id;
     addMessage(db, telegramRun, "assistant", "result", "Undelivered reply");
@@ -348,9 +426,14 @@ test("legacy chat history is consolidated under Kick without losing replies or m
     assert.equal(db.all("SELECT id FROM conversations").length, 1);
     const historyFromOldPath = snapshot(db, old.chat_id);
     assert.equal(historyFromOldPath.conversation.id, kick.id);
-    assert.deepEqual((historyFromOldPath.messages as { text: string }[]).map((message) => message.text),
-      ["Web history", "Telegram history", "Undelivered reply"]);
-    assert.deepEqual(memoryContext(db).map(({ text }) => text), ["Legacy preference."]);
+    assert.deepEqual(
+      (historyFromOldPath.messages as { text: string }[]).map((message) => message.text),
+      ["Web history", "Telegram history", "Undelivered reply"],
+    );
+    assert.deepEqual(
+      memoryContext(db).map(({ text }) => text),
+      ["Legacy preference."],
+    );
     assert.equal(db.get<{ run_id: string }>("SELECT run_id FROM telegram_run_routes")?.run_id, second.runId);
   } finally {
     if (db.raw.isOpen) db.raw.close();

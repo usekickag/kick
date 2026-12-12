@@ -10,37 +10,56 @@ import { modelFromEnv, modelSelection } from "../src/model.ts";
 test("the compatible provider calls tools, streams text, and keeps provider failures out of logs", async (t) => {
   let request: unknown;
   let rejectStreaming = false;
-  const server = createServer((req, res) => void (async () => {
-    assert.equal(req.url, "/v1/chat/completions");
-    request = await readJson(req);
-    if ((request as { stream?: boolean }).stream) {
-      if (rejectStreaming) {
-        send(res, 401, { error: { message: "provider echoed fixture-token" } });
-        return;
-      }
-      res.writeHead(200, { "content-type": "text/event-stream" });
-      for (const [index, delta] of [{ role: "assistant", content: "Kick " }, { content: "draft." }, {}].entries()) {
-        const chunk = {
-          id: "fixture-stream", object: "chat.completion.chunk", model: "fixture", created: 1,
-          choices: [{ index: 0, delta, finish_reason: index === 2 ? "stop" : null }],
-        };
-        res.write("data: " + JSON.stringify(chunk) + "\n\n");
-      }
-      res.end("data: [DONE]\n\n");
-      return;
-    }
-    send(res, 200, {
-      id: "fixture-answer", object: "chat.completion", model: "fixture", created: 1,
-      choices: [{
-        index: 0, finish_reason: "tool_calls",
-        message: { role: "assistant", content: null, tool_calls: [{
-          id: "fixture-call", type: "function",
-          function: { name: "virtual", arguments: '{"action":"list"}' },
-        }] },
-      }],
-      usage: { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 },
-    });
-  })().catch((error: unknown) => send(res, 500, { error: String(error) })));
+  const server = createServer(
+    (req, res) =>
+      void (async () => {
+        assert.equal(req.url, "/v1/chat/completions");
+        request = await readJson(req);
+        if ((request as { stream?: boolean }).stream) {
+          if (rejectStreaming) {
+            send(res, 401, { error: { message: "provider echoed fixture-token" } });
+            return;
+          }
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          for (const [index, delta] of [{ role: "assistant", content: "Kick " }, { content: "draft." }, {}].entries()) {
+            const chunk = {
+              id: "fixture-stream",
+              object: "chat.completion.chunk",
+              model: "fixture",
+              created: 1,
+              choices: [{ index: 0, delta, finish_reason: index === 2 ? "stop" : null }],
+            };
+            res.write("data: " + JSON.stringify(chunk) + "\n\n");
+          }
+          res.end("data: [DONE]\n\n");
+          return;
+        }
+        send(res, 200, {
+          id: "fixture-answer",
+          object: "chat.completion",
+          model: "fixture",
+          created: 1,
+          choices: [
+            {
+              index: 0,
+              finish_reason: "tool_calls",
+              message: {
+                role: "assistant",
+                content: null,
+                tool_calls: [
+                  {
+                    id: "fixture-call",
+                    type: "function",
+                    function: { name: "virtual", arguments: '{"action":"list"}' },
+                  },
+                ],
+              },
+            },
+          ],
+          usage: { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 },
+        });
+      })().catch((error: unknown) => send(res, 500, { error: String(error) })),
+  );
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const endpoint = server.address();
@@ -81,17 +100,27 @@ test("the compatible provider calls tools, streams text, and keeps provider fail
     }
     const deltas: string[] = [];
     const streamed = await modelFromEnv()({
-      system: "You are Kick.", messages: [{ role: "user", content: "Give me a draft." }], tools: {},
-      signal: AbortSignal.timeout(3000), onTextDelta: (delta) => deltas.push(delta),
+      system: "You are Kick.",
+      messages: [{ role: "user", content: "Give me a draft." }],
+      tools: {},
+      signal: AbortSignal.timeout(3000),
+      onTextDelta: (delta) => deltas.push(delta),
     });
     assert.deepEqual(deltas, ["Kick ", "draft."]);
     assert.equal(streamed.text, "Kick draft.");
     rejectStreaming = true;
     const logs = t.mock.method(console, "error", () => {});
-    await assert.rejects(() => modelFromEnv()({
-      system: "You are Kick.", messages: [{ role: "user", content: "Give me a draft." }], tools: {},
-      signal: AbortSignal.timeout(3000), onTextDelta: () => {},
-    }), /The model stream failed/);
+    await assert.rejects(
+      () =>
+        modelFromEnv()({
+          system: "You are Kick.",
+          messages: [{ role: "user", content: "Give me a draft." }],
+          tools: {},
+          signal: AbortSignal.timeout(3000),
+          onTextDelta: () => {},
+        }),
+      /The model stream failed/,
+    );
     assert.equal(logs.mock.callCount(), 0);
   } finally {
     for (const [name, value] of old) {

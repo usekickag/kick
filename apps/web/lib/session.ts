@@ -7,8 +7,12 @@ const sessionSeconds = 12 * 60 * 60;
 const sessionLimit = 64;
 
 type Session = {
-  id: string; expiresAt: number; configKey: string; abort: AbortController;
-  closeDirect?: () => Promise<void>; directTimer?: ReturnType<typeof setInterval>;
+  id: string;
+  expiresAt: number;
+  configKey: string;
+  abort: AbortController;
+  closeDirect?: () => Promise<void>;
+  directTimer?: ReturnType<typeof setInterval>;
 };
 // App Router can load the login and proxy handlers in separate bundles in the same process.
 const web = globalThis as typeof globalThis & { kickBrowserSessions?: Map<string, Session> };
@@ -28,9 +32,16 @@ export function browserConfig(request: Request) {
   } catch {
     return undefined;
   }
-  if (!["http:", "https:"].includes(origin.protocol) || origin.host !== host ||
-      origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash ||
-      (!configuredOrigin && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))) {
+  if (
+    !["http:", "https:"].includes(origin.protocol) ||
+    origin.host !== host ||
+    origin.username ||
+    origin.password ||
+    origin.pathname !== "/" ||
+    origin.search ||
+    origin.hash ||
+    (!configuredOrigin && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
+  ) {
     return undefined;
   }
   const supplied = request.headers.get("origin");
@@ -54,13 +65,23 @@ export function credentials() {
 }
 
 export function sessionCookie(config: { secure: boolean }, value = "") {
-  return cookieName + "=" + value + "; Path=/api; HttpOnly; SameSite=Strict; Max-Age=" +
-    (value ? sessionSeconds : 0) + (config.secure ? "; Secure" : "");
+  return (
+    cookieName +
+    "=" +
+    value +
+    "; Path=/api; HttpOnly; SameSite=Strict; Max-Age=" +
+    (value ? sessionSeconds : 0) +
+    (config.secure ? "; Secure" : "")
+  );
 }
 
 export function cookieValue(request: Request, name: string) {
-  return request.headers.get("cookie")?.split(";").map((part) => part.trim())
-    .find((part) => part.startsWith(name + "="))?.slice(name.length + 1);
+  return request.headers
+    .get("cookie")
+    ?.split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(name + "="))
+    ?.slice(name.length + 1);
 }
 
 export function sessionJson(body: object, status = 200, ...cookies: string[]) {
@@ -84,9 +105,13 @@ function revoke(id: string) {
 
 export function trackDirect(session: Session, upstream: URL, headers: HeadersInit) {
   const endpoint = new URL("/browser-session", upstream);
-  const update = (method: "POST" | "DELETE") => fetch(endpoint, {
-    method, headers, redirect: "error", signal: AbortSignal.timeout(2000),
-  }).catch(() => undefined);
+  const update = (method: "POST" | "DELETE") =>
+    fetch(endpoint, {
+      method,
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(2000),
+    }).catch(() => undefined);
 
   // Register before forwarding a grant so sign-out can also cancel an in-flight grant request.
   session.closeDirect = async () => {
@@ -105,7 +130,7 @@ export function trackDirect(session: Session, upstream: URL, headers: HeadersIni
         return;
       }
       const response = await update("POST");
-      const result = await response?.json().catch(() => undefined) as { active?: boolean } | undefined;
+      const result = (await response?.json().catch(() => undefined)) as { active?: boolean } | undefined;
       if (result?.active === false) clearInterval(timer);
     }, 5000);
     timer.unref();
@@ -128,7 +153,10 @@ export function startSession(request: Request, configKey: string) {
   if (sessions.size >= sessionLimit && oldest) revoke(oldest);
   const value = randomBytes(32).toString("base64url");
   sessions.set(digest(value).toString("hex"), {
-    id: randomUUID(), expiresAt: now + sessionSeconds * 1000, configKey, abort: new AbortController(),
+    id: randomUUID(),
+    expiresAt: now + sessionSeconds * 1000,
+    configKey,
+    abort: new AbortController(),
   });
   return value;
 }

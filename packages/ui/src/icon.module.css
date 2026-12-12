@@ -9,13 +9,33 @@
   mask-size: contain;
 }
 
-.icon[data-icon="kick"] { mask-image: url("./icons/kick.svg"); }
-.icon[data-icon="teams"] { mask-image: url("./icons/teams.svg"); }
-.icon[data-icon="saves"] { mask-image: url("./icons/saves.svg"); }
-.icon[data-icon="computer"] { mask-image: url("./icons/computer.svg"); }
-.icon[data-icon="openai"] { mask-image: url("./icons/openai.svg"); }
-.icon[data-icon="stop"] { mask-image: url("./icons/stop.svg"); }
-.icon[data-icon="clip"] { mask-image: url("./icons/clip.svg"); }
-.icon[data-icon="play"] { mask-image: url("./icons/play.svg"); }
-.icon[data-icon="sign-in-arrow"] { mask-image: url("./icons/sign-in-arrow.svg"); }
-.icon[data-icon="passkey"] { mask-image: url("./icons/passkey.svg"); }
+.icon[data-icon="kick"] {
+  mask-image: url("./icons/kick.svg");
+}
+.icon[data-icon="teams"] {
+  mask-image: url("./icons/teams.svg");
+}
+.icon[data-icon="saves"] {
+  mask-image: url("./icons/saves.svg");
+}
+.icon[data-icon="computer"] {
+  mask-image: url("./icons/computer.svg");
+}
+.icon[data-icon="openai"] {
+  mask-image: url("./icons/openai.svg");
+}
+.icon[data-icon="stop"] {
+  mask-image: url("./icons/stop.svg");
+}
+.icon[data-icon="clip"] {
+  mask-image: url("./icons/clip.svg");
+}
+.icon[data-icon="play"] {
+  mask-image: url("./icons/play.svg");
+}
+.icon[data-icon="sign-in-arrow"] {
+  mask-image: url("./icons/sign-in-arrow.svg");
+}
+.icon[data-icon="passkey"] {
+  mask-image: url("./icons/passkey.svg");
+}

@@ -1,7 +1,10 @@
 "use client";
 
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
+import type {
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+} from "@simplewebauthn/browser";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -14,8 +17,8 @@ async function passkeyRequest<T>(action: string, credential?: unknown): Promise<
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ action, response: credential }),
   });
-  if (response.ok) return await response.json() as T;
-  const error = await response.json().catch(() => undefined) as { error?: string; signInUrl?: string } | undefined;
+  if (response.ok) return (await response.json()) as T;
+  const error = (await response.json().catch(() => undefined)) as { error?: string; signInUrl?: string } | undefined;
   if (error?.signInUrl) {
     window.location.assign(error.signInUrl);
     return;
@@ -36,12 +39,14 @@ export function SignIn({ accountName }: { accountName: string }) {
     try {
       const response = await fetch("/api/session", { signal, cache: "no-store" });
       if (!response.ok) {
-        setError(response.status === 503
-          ? "Sign-in is unavailable. Check Kick’s server configuration."
-          : "Couldn’t check your sign-in. Try again.");
+        setError(
+          response.status === 503
+            ? "Sign-in is unavailable. Check Kick’s server configuration."
+            : "Couldn’t check your sign-in. Try again.",
+        );
         return;
       }
-      const session = await response.json() as { authenticated: boolean };
+      const session = (await response.json()) as { authenticated: boolean };
       setAuthenticated(session.authenticated);
     } catch {
       if (!signal?.aborted) setError("Couldn’t reach Kick. Try again.");
@@ -81,7 +86,7 @@ export function SignIn({ accountName }: { accountName: string }) {
           setWrongPassword(true);
           return;
         }
-        const message = await response.json().catch(() => null) as { error?: string } | null;
+        const message = (await response.json().catch(() => null)) as { error?: string } | null;
         setError(message?.error ?? "Couldn’t update your sign-in. Try again.");
         return;
       }
@@ -136,41 +141,68 @@ export function SignIn({ accountName }: { accountName: string }) {
     <main className={styles.page}>
       <section className={styles.content} aria-labelledby="kick-title">
         <h1 id="kick-title">{accountName}</h1>
-        {authenticated === null && (error ? (
-          <ActionButton onClick={() => void checkSession()}>Try again</ActionButton>
-        ) : <p role="status">Checking your sign-in…</p>)}
+        {authenticated === null &&
+          (error ? (
+            <ActionButton onClick={() => void checkSession()}>Try again</ActionButton>
+          ) : (
+            <p role="status">Checking your sign-in…</p>
+          ))}
         {authenticated === true && (
           <>
             <p role="status">{notice || "You’re signed in."}</p>
-            <p><Link href="/">Continue to Kick</Link></p>
+            <p>
+              <Link href="/">Continue to Kick</Link>
+            </p>
             <ActionButton disabled={busy} onClick={() => void runPasskey(true)}>
-              <KickIcon name="passkey" />Add Passkey
+              <KickIcon name="passkey" />
+              Add Passkey
             </ActionButton>
             <ActionButton disabled={busy} onClick={() => void updateSession("DELETE")}>
               {busy ? "Signing out…" : "Sign out"}
             </ActionButton>
           </>
         )}
-        {authenticated === false && <>
-          <form method="post" action="/api/session" onSubmit={signIn} className={styles.form} aria-busy={busy}>
-            <div className={styles.field} data-wrong-password={wrongPassword || undefined}>
-              <TextField ref={passwordInput} aria-label="Browser password" name="password" type="password"
-                autoComplete="current-password" placeholder="Password..." required maxLength={1024}
-                disabled={busy} aria-invalid={wrongPassword || undefined} className={styles.input}
-                onChange={() => setWrongPassword(false)} />
-              <span className={styles.wrongPassword} aria-hidden="true">Wrong Password</span>
-              <span className={styles.screenReaderOnly} role="status">{wrongPassword && "Wrong Password"}</span>
-            </div>
-            <ActionButton accent type="submit" className={styles.submit} aria-label="Sign in" disabled={busy}>
-              <KickIcon name="sign-in-arrow" />
+        {authenticated === false && (
+          <>
+            <form method="post" action="/api/session" onSubmit={signIn} className={styles.form} aria-busy={busy}>
+              <div className={styles.field} data-wrong-password={wrongPassword || undefined}>
+                <TextField
+                  ref={passwordInput}
+                  aria-label="Browser password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  placeholder="Password..."
+                  required
+                  maxLength={1024}
+                  disabled={busy}
+                  aria-invalid={wrongPassword || undefined}
+                  className={styles.input}
+                  onChange={() => setWrongPassword(false)}
+                />
+                <span className={styles.wrongPassword} aria-hidden="true">
+                  Wrong Password
+                </span>
+                <span className={styles.screenReaderOnly} role="status">
+                  {wrongPassword && "Wrong Password"}
+                </span>
+              </div>
+              <ActionButton accent type="submit" className={styles.submit} aria-label="Sign in" disabled={busy}>
+                <KickIcon name="sign-in-arrow" />
+              </ActionButton>
+            </form>
+            <span className={styles.divider}>or</span>
+            <ActionButton disabled={busy} onClick={() => void runPasskey(false)}>
+              <KickIcon name="passkey" />
+              Use Passkey
             </ActionButton>
-          </form>
-          <span className={styles.divider}>or</span>
-          <ActionButton disabled={busy} onClick={() => void runPasskey(false)}>
-            <KickIcon name="passkey" />Use Passkey
-          </ActionButton>
-        </>}
-        {error && <p className={styles.error} role="alert">{error}</p>}
+          </>
+        )}
+        {error && (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        )}
       </section>
     </main>
   );

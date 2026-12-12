@@ -9,7 +9,9 @@ export type TextFieldProps = Omit<ComponentProps<"input">, "type"> & {
 };
 
 export function TextField({ type = "text", className = "", ...props }: TextFieldProps) {
-  return <Rounded>
-    <input {...props} type={type} className={`${styles.field} ${className}`} />
-  </Rounded>;
+  return (
+    <Rounded>
+      <input {...props} type={type} className={`${styles.field} ${className}`} />
+    </Rounded>
+  );
 }

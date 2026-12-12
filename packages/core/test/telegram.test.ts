@@ -34,7 +34,9 @@ function fixture(model: ModelDriver, clock = Date.now) {
 async function drain(channel: TelegramChannel, count: number) {
   for (let attempt = 0; attempt < 50; attempt++) {
     channel.inline.tick();
-    const sent = channel.db.get<{ total: number }>("SELECT COUNT(*) AS total FROM telegram_inline WHERE status = 'sent'");
+    const sent = channel.db.get<{ total: number }>(
+      "SELECT COUNT(*) AS total FROM telegram_inline WHERE status = 'sent'",
+    );
     if (sent?.total === count) return;
     await sleep(5);
   }
@@ -51,7 +53,11 @@ test("latest Telegram settings enable the inline menu and only a selected result
   await channel.configure();
   assert.deepEqual(calls[0], {
     method: "setMySettings",
-    fields: { supports_inline_queries: true, inline_query_placeholder: "Ask Kick", inline_feedback_share_denominator: 1 },
+    fields: {
+      supports_inline_queries: true,
+      inline_query_placeholder: "Ask Kick",
+      inline_feedback_share_denominator: 1,
+    },
   });
   const query = "What is a meter?";
   await channel.handle({ update_id: 1, inline_query: { id: "menu", from: { id: owner }, query } });
@@ -59,7 +65,10 @@ test("latest Telegram settings enable the inline menu and only a selected result
   assert.equal(menu.is_personal, true);
   assert.equal(menu.cache_time, 0);
   const options = menu.results as { id: string; title: string; input_message_content: object; reply_markup: object }[];
-  assert.deepEqual(options.map((item) => item.title), ["Unpersonalized"]);
+  assert.deepEqual(
+    options.map((item) => item.title),
+    ["Unpersonalized"],
+  );
   assert.doesNotMatch(JSON.stringify(options), /violet/);
   assert.equal(contexts.length, 0);
 
@@ -71,35 +80,64 @@ test("latest Telegram settings enable the inline menu and only a selected result
   });
   await channel.handle({
     update_id: 4,
-    chosen_inline_result: { inline_message_id: "mismatched", from: { id: owner }, query: "changed", result_id: options[0].id },
+    chosen_inline_result: {
+      inline_message_id: "mismatched",
+      from: { id: owner },
+      query: "changed",
+      result_id: options[0].id,
+    },
   });
   const legacySignature = createHmac("sha256", channel.inline.secret)
-    .update(JSON.stringify([owner, "personalized", query])).digest("base64url");
+    .update(JSON.stringify([owner, "personalized", query]))
+    .digest("base64url");
   await channel.handle({
-    update_id: 5, chosen_inline_result: {
-      inline_message_id: "legacy", from: { id: owner }, query, result_id: "p." + legacySignature,
+    update_id: 5,
+    chosen_inline_result: {
+      inline_message_id: "legacy",
+      from: { id: owner },
+      query,
+      result_id: "p." + legacySignature,
     },
   });
   assert.equal(db.all("SELECT * FROM telegram_inline").length, 0);
 
-  const event = { update_id: 6, chosen_inline_result: {
-    inline_message_id: "sent", from: { id: owner }, query, result_id: options[0].id,
-  } };
+  const event = {
+    update_id: 6,
+    chosen_inline_result: {
+      inline_message_id: "sent",
+      from: { id: owner },
+      query,
+      result_id: options[0].id,
+    },
+  };
   await channel.handle(event);
   await channel.handle(event);
-  db.run("INSERT INTO telegram_inline VALUES (?, 'pending-legacy', 'personalized', ?, 'ready', ?, 0)",
-    channel.bot, query, preferences);
+  db.run(
+    "INSERT INTO telegram_inline VALUES (?, 'pending-legacy', 'personalized', ?, 'ready', ?, 0)",
+    channel.bot,
+    query,
+    preferences,
+  );
   channel.inline.recover();
   await drain(channel, 2);
   assert.equal(contexts.length, 1);
   assert.doesNotMatch(contexts[0].system, /violet|Saved memory|Default to lowercase/);
   assert.deepEqual(contexts[0].messages, [{ role: "user", content: query }]);
   assert.deepEqual(contexts[0].tools, {});
-  assert.deepEqual(calls.filter((call) => call.method === "editMessageText").map((call) => call.fields.inline_message_id),
-    ["pending-legacy", "sent"]);
+  assert.deepEqual(
+    calls.filter((call) => call.method === "editMessageText").map((call) => call.fields.inline_message_id),
+    ["pending-legacy", "sent"],
+  );
   assert.doesNotMatch(JSON.stringify(calls), /violet/);
-  assert.deepEqual(db.all<{ query: string; answer: string | null }>("SELECT query, answer FROM telegram_inline ORDER BY message_id")
-    .map((row) => ({ ...row })), [{ query: "", answer: null }, { query: "", answer: null }]);
+  assert.deepEqual(
+    db
+      .all<{ query: string; answer: string | null }>("SELECT query, answer FROM telegram_inline ORDER BY message_id")
+      .map((row) => ({ ...row })),
+    [
+      { query: "", answer: null },
+      { query: "", answer: null },
+    ],
+  );
   db.raw.close();
 });
 
@@ -114,7 +152,10 @@ test("only the owner can cancel an inline answer and cancellation survives deliv
   await channel.handle({
     update_id: 1,
     chosen_inline_result: {
-      inline_message_id: "sent", from: { id: owner }, query, result_id: channel.inline.resultId(query),
+      inline_message_id: "sent",
+      from: { id: owner },
+      query,
+      result_id: channel.inline.resultId(query),
     },
   });
   channel.inline.tick();
@@ -131,7 +172,10 @@ test("only the owner can cancel an inline answer and cancellation survives deliv
 
 test("Telegram private topics route Kick steering, rich replies, and draft stop events", async () => {
   let now = 100;
-  const { db, calls, channel } = fixture(async () => ({ text: "", calls: [], messages: [] }), () => now);
+  const { db, calls, channel } = fixture(
+    async () => ({ text: "", calls: [], messages: [] }),
+    () => now,
+  );
   const input = {
     update_id: 1,
     message: { chat: privateChat, from: { id: owner }, message_thread_id: 17, message_id: 88, text: "Start a report." },
@@ -163,7 +207,10 @@ test("Telegram private topics route Kick steering, rich replies, and draft stop 
   now += 1100;
   await channel.flush();
   await channel.flush();
-  assert.deepEqual(calls.slice(1).map((call) => call.method), ["sendRichMessage"]);
+  assert.deepEqual(
+    calls.slice(1).map((call) => call.method),
+    ["sendRichMessage"],
+  );
   assert.equal(calls[1].fields.message_thread_id, 17);
   assert.deepEqual(calls[1].fields.rich_message, { markdown: "A **formatted** report.", skip_entity_detection: true });
   db.raw.close();
@@ -182,19 +229,29 @@ test("Telegram steers the active browser run and delivers only replies after its
   });
   await channel.handle({
     update_id: 2,
-    message: { chat: privateChat, from: { id: owner }, message_thread_id: 8, message_id: 112, text: "Keep it concise." },
+    message: {
+      chat: privateChat,
+      from: { id: owner },
+      message_thread_id: 8,
+      message_id: 112,
+      text: "Keep it concise.",
+    },
   });
   addMessage(db, run, "assistant", "result", "Shared result.");
   await channel.flush();
   assert.equal(db.all("SELECT id FROM conversations").length, 1);
   const transcript = snapshot(db, chat.id).messages as { run_id: string; text: string }[];
-  assert.deepEqual(transcript.map((item) => item.text),
-    ["Make a report.", "Web update.", "Use bullet points.", "Keep it concise.", "Shared result."]);
+  assert.deepEqual(
+    transcript.map((item) => item.text),
+    ["Make a report.", "Web update.", "Use bullet points.", "Keep it concise.", "Shared result."],
+  );
   assert.ok(transcript.every((item) => item.run_id === web.runId));
-  assert.deepEqual(calls, [{
-    method: "sendRichMessage",
-    fields: { chat_id: owner, rich_message: { markdown: "Shared result.", skip_entity_detection: true } },
-  }]);
+  assert.deepEqual(calls, [
+    {
+      method: "sendRichMessage",
+      fields: { chat_id: owner, rich_message: { markdown: "Shared result.", skip_entity_detection: true } },
+    },
+  ]);
   db.raw.close();
 });
 
@@ -211,23 +268,44 @@ test("Telegram confirms steering before revoking Direct on the shared browser ru
   queueHostCommand(db, run, "pending-command", "Write-Output 'test'", null);
 
   async function sendSteering(messageId: number, text: string) {
-    const update = { update_id: messageId, message: {
-      chat: privateChat, from: { id: owner }, message_thread_id: 9, message_id: messageId, text,
-    } };
+    const update = {
+      update_id: messageId,
+      message: {
+        chat: privateChat,
+        from: { id: owner },
+        message_thread_id: 9,
+        message_id: messageId,
+        text,
+      },
+    };
     const before = calls.length;
     await channel.handle(update);
     await channel.handle(update);
     assert.equal(calls.length, before + 1);
     assert.equal(calls[before].method, "sendMessage");
     assert.equal(calls[before].fields.message_thread_id, 9);
-    assert.deepEqual(calls[before].fields.reply_parameters, { message_id: messageId, allow_sending_without_reply: true });
+    assert.deepEqual(calls[before].fields.reply_parameters, {
+      message_id: messageId,
+      allow_sending_without_reply: true,
+    });
     assert.match(String(calls[before].fields.text), /Direct access will be revoked\. Continue\?/);
-    const [buttons] = (calls[before].fields.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard;
-    assert.deepEqual(buttons.map(({ text }) => text), ["Yes", "No"]);
-    return async (yes: boolean, user = owner) => channel.handle({ update_id: messageId + 100, callback_query: {
-      id: "callback-" + messageId, from: { id: user }, data: buttons[yes ? 0 : 1].callback_data,
-      message: { chat: privateChat, message_thread_id: 9, message_id: 1001 + before },
-    } });
+    const [buttons] = (
+      calls[before].fields.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }
+    ).inline_keyboard;
+    assert.deepEqual(
+      buttons.map(({ text }) => text),
+      ["Yes", "No"],
+    );
+    return async (yes: boolean, user = owner) =>
+      channel.handle({
+        update_id: messageId + 100,
+        callback_query: {
+          id: "callback-" + messageId,
+          from: { id: user },
+          data: buttons[yes ? 0 : 1].callback_data,
+          message: { chat: privateChat, message_thread_id: 9, message_id: 1001 + before },
+        },
+      });
   }
 
   const rejected = await sendSteering(1, "Use bullet points.");
@@ -261,13 +339,17 @@ test("Telegram confirms steering before revoking Direct on the shared browser ru
   assert.equal(channel.route(run.id)?.thread, 9);
   await second(true);
 
-  await new Runner(db, async ({ messages, tools }) => {
-    assert.match(JSON.stringify(messages), /Keep it concise/);
-    assert.match(JSON.stringify(messages), /Include the summary/);
-    assert.doesNotMatch(JSON.stringify(messages), /bullet points|different outline/);
-    assert(!("direct_shell" in tools));
-    return { text: "Shared result.", calls: [], messages: [] };
-  }, new VirtualClient("http://unused", "", false)).perform(run, new AbortController().signal);
+  await new Runner(
+    db,
+    async ({ messages, tools }) => {
+      assert.match(JSON.stringify(messages), /Keep it concise/);
+      assert.match(JSON.stringify(messages), /Include the summary/);
+      assert.doesNotMatch(JSON.stringify(messages), /bullet points|different outline/);
+      assert(!("direct_shell" in tools));
+      return { text: "Shared result.", calls: [], messages: [] };
+    },
+    new VirtualClient("http://unused", "", false),
+  ).perform(run, new AbortController().signal);
   assert.equal(db.get<{ status: string }>("SELECT status FROM runs WHERE id = ?", run.id)?.status, "completed");
   assert.equal(db.all("SELECT id FROM runs").length, 1);
 });

@@ -17,7 +17,11 @@ export function saveSkill(db: Db, fields: { name: string; markdown: string }, id
     `INSERT INTO skills VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(id) DO UPDATE SET
       name = excluded.name, markdown = excluded.markdown, revision = skills.revision + 1,
       updated_at = excluded.updated_at`,
-    id, fields.name, fields.markdown, db.clock(), db.clock(),
+    id,
+    fields.name,
+    fields.markdown,
+    db.clock(),
+    db.clock(),
   );
   return getSkill(db, id);
 }
@@ -28,7 +32,12 @@ export function saveMemory(db: Db, text: string, options: { id?: string; source?
     `INSERT INTO memory(id, text, source_message_id, created_at, updated_at, agent_id)
      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE
      SET text = excluded.text, updated_at = excluded.updated_at WHERE memory.agent_id = excluded.agent_id`,
-    id, text, source, db.clock(), db.clock(), agentId,
+    id,
+    text,
+    source,
+    db.clock(),
+    db.clock(),
+    agentId,
   );
   const entry = db.get<Memory>("SELECT * FROM memory WHERE id = ? AND agent_id = ?", id, agentId);
   if (!entry) throw new HttpError(404, "Memory not found");

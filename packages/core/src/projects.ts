@@ -31,7 +31,9 @@ export function setOrchestrator(db: Db, projectId: string, agentId: string | nul
 export function orchestratedProject(db: Db, agentId: string) {
   return db.get<Project>(
     `SELECT p.* FROM projects p JOIN project_agents m ON m.project_id = p.id
-     WHERE p.orchestrator_agent_id = ? AND m.agent_id = ?`, agentId, agentId,
+     WHERE p.orchestrator_agent_id = ? AND m.agent_id = ?`,
+    agentId,
+    agentId,
   );
 }
 
@@ -40,7 +42,8 @@ export function projectMembers(db: Db, projectId: string) {
   return db.all<Peer>(
     `SELECT a.id, a.name, a.kind, c.id AS chat_id FROM project_agents p
      JOIN agents a ON a.id = p.agent_id JOIN conversations c ON c.agent_id = a.id
-     WHERE p.project_id = ? ORDER BY a.created_at, a.id`, projectId,
+     WHERE p.project_id = ? ORDER BY a.created_at, a.id`,
+    projectId,
   );
 }
 
@@ -48,7 +51,10 @@ export function addToProject(db: Db, projectId: string, agentId: string) {
   project(db, projectId);
   if (!db.get("SELECT id FROM agents WHERE id = ?", agentId)) throw new HttpError(404, "Agent not found");
   db.run("INSERT OR IGNORE INTO project_agents VALUES (?, ?)", agentId, projectId);
-  const membership = db.get<{ project_id: string }>("SELECT project_id FROM project_agents WHERE agent_id = ?", agentId)!;
+  const membership = db.get<{ project_id: string }>(
+    "SELECT project_id FROM project_agents WHERE agent_id = ?",
+    agentId,
+  )!;
   if (membership.project_id !== projectId) throw new HttpError(409, "Agent already belongs to another project");
   return { agent_id: agentId, project_id: projectId };
 }
@@ -57,6 +63,7 @@ export function peerAgents(db: Db, agentId: string) {
   return db.all<{ id: string; name: string }>(
     `SELECT a.id, a.name FROM project_agents own
      JOIN project_agents peer ON peer.project_id = own.project_id AND peer.agent_id <> own.agent_id
-     JOIN agents a ON a.id = peer.agent_id WHERE own.agent_id = ? ORDER BY a.created_at, a.id`, agentId,
+     JOIN agents a ON a.id = peer.agent_id WHERE own.agent_id = ? ORDER BY a.created_at, a.id`,
+    agentId,
   );
 }
