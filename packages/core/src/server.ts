@@ -22,7 +22,7 @@ import type { ModelInfo, ModelSelection } from "./model.ts";
 import { effortLevels, modelId } from "./model-catalog.ts";
 import { providerId } from "./model-providers.ts";
 import { addToProject, createProject, project, projectMembers, setOrchestrator } from "./projects.ts";
-import { newSchedule, scheduleHistory, setSchedule } from "./schedules.ts";
+import { editSchedule, newSchedule, scheduleHistory, taskFields } from "./schedules.ts";
 import type { VirtualClient } from "./tools.ts";
 
 const id = z.uuid();
@@ -34,11 +34,7 @@ const title = z.string().trim().min(1).max(120);
 const messageInput = z.object({
   id, text, skillId: id.optional(), mode: z.enum(["steer", "followup"]).default("steer"),
 });
-const scheduleInput = z.object({
-  title, prompt: text, skillId: id.optional(), agentId: agentIdInput.optional(),
-  cadence: z.enum(["once", "daily", "weekly"]),
-  date: z.iso.date(), time: z.iso.time({ precision: -1 }), zone: z.string().min(1).max(100),
-});
+const scheduleInput = taskFields.extend({ skillId: id.optional(), agentId: agentIdInput.optional() });
 
 async function input<T>(req: IncomingMessage, schema: z.ZodType<T>) {
   return checked(await readJson(req), schema);
@@ -410,8 +406,8 @@ export function app({ db, virtual, apiToken, bridgeToken, browserToken = secret(
         return;
       }
       if (key && method === "PATCH") {
-        const body = await input(req, z.object({ status: z.enum(["active", "paused", "canceled"]) }));
-        send(res, 200, setSchedule(db, key, body.status));
+        const body = await input(req, taskFields.partial().extend({ status: z.enum(["active", "paused", "canceled"]).optional() }));
+        send(res, 200, editSchedule(db, key, body));
         return;
       }
     }

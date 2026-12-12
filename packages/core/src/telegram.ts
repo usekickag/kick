@@ -20,6 +20,7 @@ type DirectSteer = {
 };
 const steerChoice = /^kick:steer:([yn]):([a-f0-9-]{36})$/;
 type Route = {
+  origin: string;
   run_id: string; chat: number; thread: number; conversation_id: string; cursor: number; delivered_parts: number;
 };
 type Update = {
@@ -123,7 +124,7 @@ export class TelegramChannel {
 
   route(runId: string) {
     return this.db.get<Route>(
-      `SELECT t.*, r.conversation_id FROM telegram_run_routes t JOIN runs r ON r.id = t.run_id
+      `SELECT t.*, r.conversation_id, r.origin FROM telegram_run_routes t JOIN runs r ON r.id = t.run_id
        WHERE t.bot = ? AND t.run_id = ? AND t.chat = ?`, this.bot, runId, this.owner,
     );
   }
@@ -278,7 +279,7 @@ export class TelegramChannel {
   draftFor(run: Run) {
     const route = this.route(run.id);
     if (!route) return undefined;
-    const draft: Draft = { route, id: draftId(run), text: "", dirty: true };
+    const draft: Draft = { route, id: draftId(run), text: "", dirty: false };
     this.drafts.set(run.id, draft);
     return (text: string) => {
       if (!text) {
@@ -303,6 +304,7 @@ export class TelegramChannel {
     for (const event of events) {
       const data = JSON.parse(event.data) as { role?: string; text?: string };
       const text = event.type === "message.created" && data.role === "assistant" ? data.text
+        : route.origin === "schedule" ? undefined
         : event.type === "run.stopped" ? "Stopped."
           : ["run.failed", "run.interrupted"].includes(event.type) ? "Kick couldn’t finish that request." : undefined;
       if (!text) { this.advance(route, event); continue; }
@@ -343,7 +345,7 @@ export class TelegramChannel {
   async flush() {
     try {
       const pending = this.db.all<Route>(
-        `SELECT t.*, r.conversation_id FROM telegram_run_routes t JOIN runs r ON r.id = t.run_id
+        `SELECT t.*, r.conversation_id, r.origin FROM telegram_run_routes t JOIN runs r ON r.id = t.run_id
          WHERE t.bot = ? AND t.chat = ? AND EXISTS (SELECT 1 FROM events e WHERE e.run_id = t.run_id AND e.id > t.cursor)
          ORDER BY t.cursor`, this.bot, this.owner,
       );

@@ -36,6 +36,7 @@ services:
       KICK_BRIDGE_TOKEN_FILE: /run/secrets/kick_bridge_token
       KICK_VIRTUAL_TOKEN_FILE: /run/secrets/kick_virtual_token
       KICK_MODEL_PROVIDER: ${KICK_MODEL_PROVIDER:-compatible}
+      KICK_TIME_ZONE: ${KICK_TIME_ZONE:-UTC}
       KICK_MODEL_BASE_URL: ${KICK_MODEL_BASE_URL:-}
       KICK_MODEL: ${KICK_MODEL:?Set KICK_MODEL in .env}
       KICK_MODEL_API_KEY_FILE: /run/secrets/kick_model_api_key

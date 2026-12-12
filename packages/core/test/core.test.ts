@@ -144,6 +144,55 @@ test("Kick sends distinct chat bubbles in order without repeating one as the fin
   }
 });
 
+test("intentional silence completes without a bubble, while an empty model reply still fails", async t => {
+  const db = new Db(":memory:");
+  t.after(() => db.raw.close());
+  const room = personalConversation(db).id;
+  const virtual = new VirtualClient("http://unused", "", false);
+  const perform = async (text: string, model: ModelDriver) => {
+    submit(db, room, { id: randomUUID(), text, mode: "steer" });
+    const run = claimRun(db)!;
+    await new Runner(db, model, virtual).perform(run, AbortSignal.timeout(2000));
+    return db.get<{ status: string; error: string | null }>("SELECT status, error FROM runs WHERE id = ?", run.id)!;
+  };
+  const silent = await perform("Please don't reply to this.", async ({ tools, system }) => {
+    assert.ok(tools.stay_silent);
+    assert.match(system, /stay_silent/);
+    return { text: "Unwanted acknowledgement", messages: [], calls: [
+      { toolCallId: "first", toolName: "send_message", input: { kind: "message", text: "okay" } },
+      { toolCallId: "quiet", toolName: "stay_silent", input: {} },
+    ] };
+  });
+  assert.equal(silent.status, "completed");
+  assert.equal(silent.error, null);
+  assert.equal(snapshot(db, room).messages.length, 1);
+  const empty = await perform("Are you there?", async ({ messages }) => {
+    assert.equal(messages.at(-1)?.content, "Are you there?");
+    return { text: "", calls: [], messages: [] };
+  });
+  assert.equal(empty.status, "failed");
+  assert.match(empty.error!, /empty response/);
+});
+
+test("new guidance supersedes an in-flight silence request", async t => {
+  const db = new Db(":memory:");
+  t.after(() => db.raw.close());
+  const room = personalConversation(db).id;
+  submit(db, room, { id: randomUUID(), text: "Don't reply", mode: "steer" });
+  const run = claimRun(db)!;
+  let step = 0;
+  await new Runner(db, async ({ messages }) => {
+    if (++step === 1) {
+      submit(db, room, { id: randomUUID(), text: "Actually, reply now", mode: "steer" });
+      return { text: "", calls: [{ toolCallId: "quiet", toolName: "stay_silent", input: {} }], messages: [] };
+    }
+    assert.match(String(messages.at(-1)?.content), /Actually, reply now/);
+    return { text: "I'm here.", calls: [], messages: [] };
+  }, new VirtualClient("http://unused", "", false)).perform(run, AbortSignal.timeout(2000));
+  assert.equal(step, 2);
+  assert.equal(db.get<{ text: string }>("SELECT text FROM messages WHERE role = 'assistant'")?.text, "I'm here.");
+});
+
 test("Kick sees Direct become available after a grant and a reply", async () => {
   const db = new Db(":memory:");
   try {

@@ -70,16 +70,36 @@ The browser signs in with `POST /api/session` and `{ "password": "…" }`. The w
 | `PATCH\|DELETE /memory/:id` | Edit `{ "text": "…" }` or remove a note. |
 | `GET\|POST /skills` | List or save a reusable skill with `name` and `markdown`. |
 | `PATCH\|DELETE /skills/:id` | Update a skill or remove one that has no active or paused schedule. |
-| `POST /schedules` | Send `title`, `prompt`, optional `skillId` and `agentId`, `cadence` (`once`, `daily`, `weekly`), `date` (`YYYY-MM-DD`), `time` (`HH:mm`), and an IANA `zone`. Results use the selected agent’s chat. |
+| `POST /schedules` | Send `title`, `prompt`, `cadence`, and timing fields. Optionally select a `mode`, `skillId`, or `agentId`. |
 | `GET /schedules` and `GET /schedules/:id/history` | List schedules and inspect their occurrences. |
-| `PATCH /schedules/:id` | Set `status` to `paused`, `active`, or `canceled`. |
+| `PATCH /schedules/:id` | Edit instructions, timing, notifications or limits, or set `status` to `paused`, `active`, or `canceled`. |
 | `PUT\|GET /artifacts?path=inputs/source.txt` | Upload raw bytes or download a file in the Virtual workspace. |
 | `POST /conversations/:id/direct` | From a signed-in browser, issue a host shell grant with `{ "seconds": 900 }`. Choose 1 to 3,600 seconds. Older browser clients can send `minutes` values of 10, 30, or 60. |
 | `GET /conversations/:id/direct` | From a signed-in browser, inspect that session’s grant and commands still finishing. |
 | `DELETE /direct/:grantId` | From the browser session that issued the grant, revoke it for new host commands. |
 | `GET /direct/commands/:id` | From the browser session that issued the grant, inspect a host command’s status, output, and exit code. |
 
-Scheduled runs execute in Virtual and can finish while the browser is closed, provided the worker and host stay online. Kick marks offline occurrences as missed and resumes the normal schedule. An interrupted tool action with an unknown outcome is recorded for review.
+### Loops and persistent tasks
+
+Ask Kick in chat to schedule a reminder, watch for a change, or keep working toward a goal.
+
+- “Every weekday at 9 am, send me a summary of the latest releases.”
+- “Check this page every 30 minutes for two days. Tell me when tickets go on sale, then stop.”
+- “Research these ten options in batches of two, starting now and continuing every 15 minutes. Save the comparison in Virtual and only message me when it’s ready.”
+
+Ask the same agent to list tasks, review recent checks, change instructions, pause, resume, or cancel. Each task saves progress in SQLite. When a goal needs an answer, Kick asks in chat and pauses. Tasks created in a private Telegram thread send alerts there as well as in the shared chat.
+
+The worker and host must be online, but the browser can be closed. **Every check can use paid model tokens**, including quiet checks. Background tasks cannot use Direct or create more tasks. Watches can search the web, inspect pages and read Virtual files. Reports and goals can also work in Virtual. A pause stops further steps, though a tool already running may finish.
+
+For the API, choose `mode` from `report` (default), `watch`, or `goal`. Set `notify` to `always`, `changes`, or `completion`. Limit runs with `maxRuns` or `until` (ISO timestamp with offset).
+
+- Use `once` with `afterMinutes` for relative reminders.
+- Use `interval` with `everyMinutes` (minimum 1). The first check runs after one interval unless you set a delay such as `afterMinutes: 0` for an immediate start.
+- For `once`, `daily`, `weekdays`, or `weekly`, supply `time` (`HH:mm`) and optionally a start `date` (`YYYY-MM-DD`) and IANA `zone`. The start date selects the weekday for weekly schedules. Set `KICK_TIME_ZONE` to override the worker’s local zone (UTC in Compose).
+
+After downtime, chat tasks, interval loops, watches and goals catch up once. Calendar reports created through the API record missed checks and skip ahead. An interrupted run pauses its task for review to avoid repeating an action whose outcome is unknown.
+
+### Agent conversations
 
 On upgrade, Kick consolidates older split conversations into its shared transcript and keeps their IDs as aliases. Web and Telegram share the personal transcript and can steer the same active run. Each Team agent created through the agent API gets a separate chat and memory.
 

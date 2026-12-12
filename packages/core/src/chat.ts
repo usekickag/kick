@@ -85,7 +85,7 @@ export function enqueue(
      VALUES (?, ?, 'queued', ?, ?, ?, ?, ?)`, id, room, origin, text, skillId, db.clock(), browserSessionId,
   );
   const run = db.get<Run>("SELECT * FROM runs WHERE id = ?", id)!;
-  addMessage(db, run, "user", "prompt", text, messageId, skillId, authorAgentId);
+  if (origin !== "schedule") addMessage(db, run, "user", "prompt", text, messageId, skillId, authorAgentId);
   db.event(room, run.id, "run.queued", { origin, skillId });
   return run;
 }
@@ -117,7 +117,7 @@ export function submitToProject(db: Db, projectId: string, input: IncomingMessag
 }
 
 export function activeRun(db: Db, roomId: string) {
-  return db.get<Run>(`SELECT * FROM runs WHERE conversation_id = ? AND stop_requested = 0
+  return db.get<Run>(`SELECT * FROM runs WHERE conversation_id = ? AND stop_requested = 0 AND origin <> 'schedule'
     AND status IN ('queued', 'running', 'waiting')
     ORDER BY CASE status WHEN 'queued' THEN 1 ELSE 0 END, created_at, rowid LIMIT 1`, roomId);
 }
@@ -158,8 +158,9 @@ export function claimRun(db: Db) {
     const run = db.get<Run>(
       `SELECT * FROM runs AS queued WHERE status = 'queued' AND NOT EXISTS (
          SELECT 1 FROM runs AS live WHERE live.conversation_id = queued.conversation_id
+           AND (live.origin = 'schedule') = (queued.origin = 'schedule')
            AND live.status IN ('running', 'waiting')
-       ) ORDER BY created_at, rowid LIMIT 1`,
+       ) ORDER BY origin = 'schedule', created_at, rowid LIMIT 1`,
     );
     if (!run) return undefined;
     setRunState(db, run, "running");
@@ -172,6 +173,24 @@ export function setRunState(db: Db, run: Run, status: RunStatus, error: string |
   db.run("UPDATE runs SET status = ?, finished_at = ?, error = ? WHERE id = ?",
     status, finished ? db.clock() : null, error, run.id);
   db.event(run.conversation_id, run.id, "run." + status, error ? { error } : {});
+}
+
+export function finishSilently(db: Db, run: Run, includeNext = false) {
+  db.transaction(() => {
+    db.event(run.conversation_id, run.id, "run.silent", { includeNext });
+    setRunState(db, run, "completed");
+  });
+}
+
+// Only the immediately preceding manual turn can suppress a reply. Scheduled
+// jobs and peer requests neither consume nor inherit the user's instruction.
+export function previousSilence(db: Db, run: Run) {
+  if (run.origin !== "manual") return undefined;
+  return db.get<{ includeNext: number }>(`SELECT json_extract(data, '$.includeNext') AS includeNext
+    FROM events WHERE type = 'run.silent' AND run_id = (
+      SELECT id FROM runs WHERE conversation_id = ? AND origin = 'manual'
+        AND rowid < (SELECT rowid FROM runs WHERE id = ?) ORDER BY rowid DESC LIMIT 1
+    )`, run.conversation_id, run.id);
 }
 
 export function requestStop(db: Db, id: string) {
@@ -191,6 +210,12 @@ export function recoverRuns(db: Db) {
   db.transaction(() => {
     for (const run of db.all<Run>("SELECT * FROM runs WHERE status IN ('running', 'waiting')")) {
       setRunState(db, run, "interrupted", "Worker restarted. A tool already started may have completed.");
+      if (run.origin === "schedule") {
+        const task = db.get<{ title: string }>(`UPDATE schedules SET status = 'paused' WHERE status = 'active'
+          AND id IN (SELECT schedule_id FROM occurrences WHERE run_id = ?) RETURNING title`, run.id);
+        if (task) addMessage(db, run, "assistant", "result",
+          task.title + " paused when Kick restarted. An action may have finished. Check progress before resuming.");
+      }
     }
   });
 }
@@ -236,7 +261,9 @@ export function snapshot(db: Db, roomId: string) {
       cursor: db.get<{ id: number }>("SELECT coalesce(max(id), 0) as id FROM events WHERE conversation_id = ?", chat.id)!.id,
       messages: db.all("SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq", chat.id),
       runs: db.all(`SELECT id, conversation_id, status, origin, prompt, skill_id, stop_requested, created_at, finished_at, error
-        FROM runs WHERE conversation_id = ? ORDER BY created_at, rowid`, chat.id),
+        FROM runs WHERE conversation_id = ? AND (origin <> 'schedule' OR
+          (status = 'completed' AND EXISTS (SELECT 1 FROM messages m WHERE m.run_id = runs.id AND m.role = 'assistant')))
+        ORDER BY created_at, rowid`, chat.id),
     };
   });
 }

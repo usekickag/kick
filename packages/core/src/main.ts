@@ -4,7 +4,6 @@ import { tickDirect } from "./direct.ts";
 import { requiredSecret, secret } from "./credentials.ts";
 import { modelSelection } from "./model.ts";
 import { Runner } from "./runner.ts";
-import { dispatchDue } from "./schedules.ts";
 import { app } from "./server.ts";
 import { telegramFromEnv } from "./telegram.ts";
 import { VirtualClient } from "./tools.ts";
@@ -30,14 +29,13 @@ const server = app({
 
 server.listen(Number(process.env.KICK_WORKER_PORT ?? 4311), process.env.KICK_WORKER_BIND ?? "127.0.0.1", () => {
   recoverRuns(db);
-  dispatchDue(db, true);
   tickDirect(db);
   telegram?.start();
   setInterval(() => {
     try { runner.tick(); } catch (error) { console.error("Runner tick failed", error); }
   }, 160);
   setInterval(() => {
-    try { dispatchDue(db); tickDirect(db); }
+    try { tickDirect(db); }
     catch (error) { console.error("Background dispatch failed", error); }
   }, 500);
 });
