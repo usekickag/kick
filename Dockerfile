@@ -1,9 +1,6 @@
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS bun
-
-FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS workspace
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS workspace
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 COPY package.json bun.lock ./
 COPY apps/web/package.json ./apps/web/
 COPY packages/core/package.json ./packages/core/
@@ -18,16 +15,16 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 COPY apps/web ./apps/web
 COPY packages/core ./packages/core
 COPY packages/ui ./packages/ui
-RUN mkdir -p /kick-data && chown node:node /kick-data
+RUN mkdir -p /kick-data && chown bun:bun /kick-data
 
 FROM workspace AS worker
-USER node
+USER bun
 WORKDIR /app/packages/core
-CMD ["node", "src/main.ts"]
+CMD ["bun", "src/main.ts"]
 
 FROM workspace AS web
-RUN bun run --cwd apps/web build && chown -R node:node /app/apps/web/.next
-USER node
+RUN bun run --cwd apps/web build && chown -R bun:bun /app/apps/web/.next
+USER bun
 WORKDIR /app/apps/web
 CMD ["bun", "run", "start", "--hostname", "0.0.0.0"]
 
@@ -39,10 +36,10 @@ RUN apt-get update \
          apt-get install --yes --no-install-recommends xvfb openbox ca-certificates chromium fonts-liberation; \
        else \
          apt-get install --yes --no-install-recommends xvfb openbox ca-certificates \
-           && bun run --cwd packages/core playwright install --with-deps chromium; \
+           && bun --bun run --cwd packages/core playwright install --with-deps chromium; \
        fi \
     && rm -rf /var/lib/apt/lists/*
 COPY docker/virtual-start.sh ./docker/virtual-start.sh
-USER node
+USER bun
 WORKDIR /app/packages/core
 CMD ["/bin/sh", "/app/docker/virtual-start.sh"]

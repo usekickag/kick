@@ -14,7 +14,7 @@ import { HttpError } from "./http.ts";
 import { explicitMemory, memoryContext } from "./knowledge.ts";
 import type { Skill } from "./knowledge.ts";
 import { chatMessageProtocol, kickMessagingExample, kickVoice } from "./kick-personality.ts";
-import type { ModelDriver, ModelSelection } from "./model.ts";
+import type { ModelDriver, ModelSelection, ModelStep } from "./model.ts";
 import { definitions, executeTool } from "./tools.ts";
 import type { VirtualClient } from "./tools.ts";
 
@@ -140,7 +140,7 @@ export class Runner {
         }
         const draft = this.draftFor?.(run);
         let preview = "";
-        let answer;
+        let answer: ModelStep;
         try {
           answer = await model({
             system, messages: context, tools, signal,

@@ -103,7 +103,7 @@ export function SignIn({ accountName }: { accountName: string }) {
     void updateSession("POST", event.currentTarget);
   }
 
-  async function usePasskey(register: boolean) {
+  async function runPasskey(register: boolean) {
     setError("");
     setNotice("");
     setWrongPassword(false);
@@ -143,7 +143,7 @@ export function SignIn({ accountName }: { accountName: string }) {
           <>
             <p role="status">{notice || "You’re signed in."}</p>
             <p><Link href="/">Continue to Kick</Link></p>
-            <ActionButton disabled={busy} onClick={() => void usePasskey(true)}>
+            <ActionButton disabled={busy} onClick={() => void runPasskey(true)}>
               <KickIcon name="passkey" />Add Passkey
             </ActionButton>
             <ActionButton disabled={busy} onClick={() => void updateSession("DELETE")}>
@@ -166,7 +166,7 @@ export function SignIn({ accountName }: { accountName: string }) {
             </ActionButton>
           </form>
           <span className={styles.divider}>or</span>
-          <ActionButton disabled={busy} onClick={() => void usePasskey(false)}>
+          <ActionButton disabled={busy} onClick={() => void runPasskey(false)}>
             <KickIcon name="passkey" />Use Passkey
           </ActionButton>
         </>}

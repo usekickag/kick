@@ -21,4 +21,4 @@ export DISPLAY=":$display"
 rm -f "$display_file"
 trap - EXIT
 openbox >/tmp/kick-openbox.log 2>&1 &
-exec node src/virtual.ts
+exec bun src/virtual.ts

@@ -17,14 +17,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "24"
-          package-manager-cache: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.5"
       - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run lint
       - run: bun run build
       - run: cargo test --locked --manifest-path bridge/Cargo.toml
       - run: cargo build --locked --manifest-path bridge/Cargo.toml
@@ -39,12 +36,12 @@ jobs:
       KICK_TEST_WEB_PASSWORD: kick-ci-fixture-password
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: "24"
+          bun-version: "1.4.5"
       - run: |
           printf 'KICK_WEB_PASSWORD=%s\n' "$KICK_TEST_WEB_PASSWORD" > .env
-          node scripts/configure.mjs
+          bun scripts/configure.mjs
           sed -i 's/^KICK_MODEL=$/KICK_MODEL=fixture/' .env
           docker compose config --quiet
           docker compose up --build --detach
@@ -55,7 +52,7 @@ jobs:
           http://127.0.0.1:3000/api/kick/health
       - name: Exercise Virtual, artifacts, and sign-in
         run: |
-          docker compose exec -T worker node --input-type=module - <<'JS'
+          docker compose exec -T worker bun - <<'JS'
           import assert from "node:assert/strict";
           import { randomUUID } from "node:crypto";
           import { requiredSecret } from "./src/credentials.ts";
@@ -77,7 +74,7 @@ jobs:
           assert.equal(shell.status, 200, await shell.clone().text());
           assert.equal((await shell.json()).stdout, "Kick smoke test");
           JS
-          node --input-type=module - <<'JS'
+          bun - <<'JS'
           import assert from "node:assert/strict";
           const password = process.env.KICK_TEST_WEB_PASSWORD;
           const origin = "http://127.0.0.1:3000";
@@ -96,7 +93,7 @@ jobs:
           assert.equal(afterLogout.status, 401);
           JS
       - name: Verify the running Chromium renderer sandbox
-        run: docker compose exec -T virtual node --input-type=module < docker/check-renderer.mjs
+        run: docker compose exec -T virtual bun - < docker/check-renderer.mjs
       - if: failure()
         run: docker compose logs --tail 60
       - if: always()

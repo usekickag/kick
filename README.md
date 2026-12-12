@@ -4,7 +4,7 @@ Kick is an open-source, self-hosted personal agent. The web app includes Persona
 
 ## Run locally
 
-1. Install Bun 1.4.5, Node.js 24 or later, Docker with the Compose plugin, and Rust 1.88 or later for the native Direct bridge.
+1. Install Bun 1.4.5, Docker with the Compose plugin, and Rust 1.88 or later for the native Direct bridge.
 2. Run `bun run configure` to create a local `.env` with service tokens and a salted browser password hash. Save the generated browser password when setup displays it. Set your model settings in `.env`. On existing installs, rerun setup to add `KICK_BROWSER_TOKEN` for browser-only Direct access. Setup also migrates a legacy `KICK_WEB_PASSWORD` to a hash and preserves the password you sign in with.
 3. Run `bun run start` to start Kick, its Virtual desktop, and the native Direct bridge. Open `http://127.0.0.1:3000` and sign in with your browser password. The API health check is at `http://127.0.0.1:3000/api/kick/health`.
 
@@ -24,9 +24,9 @@ The generated configuration points to an OpenAI-compatible endpoint at `http://h
 
 ### Virtual browser sandbox
 
-Virtual runs Chromium as the unprivileged `node` user with its browser sandbox enabled. The Docker host must support unprivileged user namespaces. Compose loads [the Virtual seccomp profile](docker/chromium-seccomp.json) and drops all container capabilities. If the host blocks sandbox startup, browser actions fail. Keep the sandbox enabled when troubleshooting.
+Virtual runs Chromium as the unprivileged `bun` user with its browser sandbox enabled. The Docker host must support unprivileged user namespaces. Compose loads [the Virtual seccomp profile](docker/chromium-seccomp.json) and drops all container capabilities. If the host blocks sandbox startup, browser actions fail. Keep the sandbox enabled when troubleshooting.
 
-After upgrading, run `docker compose up -d --build` to install the pinned browser and apply the profile. A separately managed Virtual container also needs to be rebuilt and recreated with the same security options. After opening a page in Virtual, verify the renderer from a POSIX shell with `docker compose exec -T virtual node --input-type=module < docker/check-renderer.mjs`.
+After upgrading, run `docker compose up -d --build` to install the pinned browser and apply the profile. A separately managed Virtual container also needs to be rebuilt and recreated with the same security options. After opening a page in Virtual, verify the renderer from a POSIX shell with `docker compose exec -T virtual bun - < docker/check-renderer.mjs`.
 
 The profile is based on [Moby seccomp v0.3.0](https://github.com/moby/profiles/blob/4b8214fc4971e06172938a1f1554ccff6647ee80/seccomp/default.json) under the [Apache 2.0 license](docker/chromium-seccomp.LICENSE). Kick permits Chromium to create user, PID and network namespaces and to use `chroot` within its user namespace. Review these changes when refreshing the profile.
 
@@ -97,6 +97,6 @@ A grant applies to the current or next manual run owned by the signed-in browser
 
 ## Verify the core
 
-With Bun 1.4.5 and Node.js 24 or later, run `bun install --frozen-lockfile`, `bun run build`, `bun run test`, and `cargo test --manifest-path bridge/Cargo.toml`. Bun manages dependencies and scripts. Node runs the worker and test suites. The API tests use real SQLite and loopback HTTP. They exercise separate messages, live steering, event replay, scheduled run admission, and Direct expiry. To run the native host integration test, build the bridge and set `KICK_TEST_BRIDGE_BIN` to its executable path before running the core tests.
+With Bun 1.4.5, run `bun install --frozen-lockfile`, `bun run build`, `bun run test`, and `cargo test --manifest-path bridge/Cargo.toml`. Bun manages dependencies, scripts, the worker, and test suites. The API tests use real SQLite and loopback HTTP. They exercise separate messages, live steering, event replay, scheduled run admission, and Direct expiry. To run the native host integration test, build the bridge and set `KICK_TEST_BRIDGE_BIN` to its executable path before running the core tests.
 
 Before tagging a release, run the same shell check on Windows, macOS, and Linux. On a working Docker installation, run a clean Compose build, upload a sample file, ask a tool-capable model to make a report in Virtual, then download the artifact. Repeat with the hosted and local providers you intend to support.

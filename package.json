@@ -8,14 +8,20 @@
     "packages/*"
   ],
   "engines": {
-    "node": ">=24"
+    "bun": ">=1.4.5"
   },
   "scripts": {
-    "configure": "node scripts/configure.mjs",
-    "start": "node scripts/restart.mjs --start",
-    "restart": "node scripts/restart.mjs",
-    "bridge": "node scripts/bridge.mjs",
+    "configure": "bun scripts/configure.mjs",
+    "start": "bun scripts/restart.mjs --start",
+    "restart": "bun scripts/restart.mjs",
+    "bridge": "bun scripts/bridge.mjs",
     "build": "bun run --filter '@kick/*' build",
-    "test": "bun run --filter '@kick/*' test"
+    "test": "bun run --filter '@kick/*' test",
+    "lint": "bun --bun biome lint .",
+    "format": "bun --bun biome format --write .",
+    "check": "bun --bun biome check ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10"
   }
 }
