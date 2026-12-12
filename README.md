@@ -36,36 +36,36 @@ The base URL is `http://127.0.0.1:3000/api/kick`. For scripts, send `Authorizati
 
 The browser signs in with `POST /api/session` and `{ "password": "…" }`. The web service verifies it against the salted scrypt hash in `KICK_WEB_PASSWORD_HASH` or `KICK_WEB_PASSWORD_HASH_FILE`. Kick sends an HttpOnly session cookie that expires after 12 hours. `GET /api/session` returns the sign-in status. `DELETE /api/session` revokes the session and clears the browser cookie. Sessions live in the web service process, so restarting it or changing the password requires signing in again. For an HTTPS reverse proxy, set `KICK_WEB_ORIGIN` to the public origin and preserve its Host header.
 
-| Route | Request or result |
-| --- | --- |
-| `GET /personal` | Opens Kick’s one persistent chat and returns its transcript, runs, and event cursor. |
-| `POST /personal/messages` | Sends a message to the same Kick chat as Telegram. Use the same message fields as the route below. |
-| `GET /projects` and `POST /projects` | List projects or create one with `{ "name": "Launch" }`. |
-| `GET /projects/:id/agents` and `POST /projects/:id/agents` | List project agents or add an existing agent with `{ "agentId": "…" }`. |
-| `PATCH /projects/:id` | Set `orchestratorAgentId` to a project member’s ID or `null` to clear the assignment. |
-| `POST /projects/:id/messages` and `GET /projects/:id/chat` | Send a request to the assigned orchestrator and read the results in its existing chat. The request returns its `chatId` for the event stream. |
-| `GET /projects/:id/exchanges` | Read recent requests and replies between project agents. |
-| `GET /agents` and `POST /agents` | List agents or create a Team agent with `{ "name": "Research", "projectId": "…" }`. Each agent gets one chat. |
-| `GET /agents/:id/chat` and `POST /agents/:id/chat/messages` | Read or send to an agent’s persistent chat. Its event stream is at `GET /agents/:id/chat/events`. |
-| `POST /conversations` | Compatibility entry point that returns the existing Kick chat ID. |
-| `POST /conversations/:id/messages` | Send a client-generated UUID as `id`, a `text` string, and optionally `mode` or `skillId`. `steer` is the default. Use `followup` to queue a separate run. |
-| `GET /conversations/:id` | Returns the transcript, runs, and current event cursor. |
-| `GET /conversations/:id/events?after=0` | Streams ordered events. Resume with `Last-Event-ID` or the `after` cursor. |
-| `GET /conversations/:id/activity?after=0` | Returns a page of up to 200 activity events. |
-| `POST /runs/:id/stop` | Stops the agent run. An already launched Direct command can still finish. |
-| `GET /search?q=report` | Searches Kick’s chat. Add `agentId` to search a Team agent’s chat. |
-| `GET\|POST /memory` | List or save a note. To save one in chat, start a message with `Remember that…`. Use `?agentId=…` on memory routes for a Team agent’s memory. |
-| `PATCH\|DELETE /memory/:id` | Edit `{ "text": "…" }` or remove a note. |
-| `GET\|POST /skills` | List or save a reusable skill with `name` and `markdown`. |
-| `PATCH\|DELETE /skills/:id` | Update a skill or remove one that has no active or paused schedule. |
-| `POST /schedules` | Send `title`, `prompt`, optional `skillId` and `agentId`, `cadence` (`once`, `daily`, `weekly`), `date` (`YYYY-MM-DD`), `time` (`HH:mm`), and an IANA `zone`. Results use the selected agent’s chat. |
-| `GET /schedules` and `GET /schedules/:id/history` | List schedules and inspect their occurrences. |
-| `PATCH /schedules/:id` | Set `status` to `paused`, `active`, or `canceled`. |
-| `PUT\|GET /artifacts?path=inputs/source.txt` | Upload raw bytes or download a file in the Virtual workspace. |
-| `POST /conversations/:id/direct` | From a signed-in browser, issue a host shell grant with `{ "seconds": 900 }`. Choose 1 to 3,600 seconds. Older browser clients can send `minutes` values of 10, 30, or 60. |
-| `GET /conversations/:id/direct` | From a signed-in browser, inspect that session’s grant and commands still finishing. |
-| `DELETE /direct/:grantId` | From the browser session that issued the grant, revoke it for new host commands. |
-| `GET /direct/commands/:id` | From the browser session that issued the grant, inspect a host command’s status, output, and exit code. |
+| Route                                                       | Request or result                                                                                                                                                                                    |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /personal`                                             | Opens Kick’s one persistent chat and returns its transcript, runs, and event cursor.                                                                                                                 |
+| `POST /personal/messages`                                   | Sends a message to the same Kick chat as Telegram. Use the same message fields as the route below.                                                                                                   |
+| `GET /projects` and `POST /projects`                        | List projects or create one with `{ "name": "Launch" }`.                                                                                                                                             |
+| `GET /projects/:id/agents` and `POST /projects/:id/agents`  | List project agents or add an existing agent with `{ "agentId": "…" }`.                                                                                                                              |
+| `PATCH /projects/:id`                                       | Set `orchestratorAgentId` to a project member’s ID or `null` to clear the assignment.                                                                                                                |
+| `POST /projects/:id/messages` and `GET /projects/:id/chat`  | Send a request to the assigned orchestrator and read the results in its existing chat. The request returns its `chatId` for the event stream.                                                        |
+| `GET /projects/:id/exchanges`                               | Read recent requests and replies between project agents.                                                                                                                                             |
+| `GET /agents` and `POST /agents`                            | List agents or create a Team agent with `{ "name": "Research", "projectId": "…" }`. Each agent gets one chat.                                                                                        |
+| `GET /agents/:id/chat` and `POST /agents/:id/chat/messages` | Read or send to an agent’s persistent chat. Its event stream is at `GET /agents/:id/chat/events`.                                                                                                    |
+| `POST /conversations`                                       | Compatibility entry point that returns the existing Kick chat ID.                                                                                                                                    |
+| `POST /conversations/:id/messages`                          | Send a client-generated UUID as `id`, a `text` string, and optionally `mode` or `skillId`. `steer` is the default. Use `followup` to queue a separate run.                                           |
+| `GET /conversations/:id`                                    | Returns the transcript, runs, and current event cursor.                                                                                                                                              |
+| `GET /conversations/:id/events?after=0`                     | Streams ordered events. Resume with `Last-Event-ID` or the `after` cursor.                                                                                                                           |
+| `GET /conversations/:id/activity?after=0`                   | Returns a page of up to 200 activity events.                                                                                                                                                         |
+| `POST /runs/:id/stop`                                       | Stops the agent run. An already launched Direct command can still finish.                                                                                                                            |
+| `GET /search?q=report`                                      | Searches Kick’s chat. Add `agentId` to search a Team agent’s chat.                                                                                                                                   |
+| `GET\|POST /memory`                                         | List or save a note. To save one in chat, start a message with `Remember that…`. Use `?agentId=…` on memory routes for a Team agent’s memory.                                                        |
+| `PATCH\|DELETE /memory/:id`                                 | Edit `{ "text": "…" }` or remove a note.                                                                                                                                                             |
+| `GET\|POST /skills`                                         | List or save a reusable skill with `name` and `markdown`.                                                                                                                                            |
+| `PATCH\|DELETE /skills/:id`                                 | Update a skill or remove one that has no active or paused schedule.                                                                                                                                  |
+| `POST /schedules`                                           | Send `title`, `prompt`, optional `skillId` and `agentId`, `cadence` (`once`, `daily`, `weekly`), `date` (`YYYY-MM-DD`), `time` (`HH:mm`), and an IANA `zone`. Results use the selected agent’s chat. |
+| `GET /schedules` and `GET /schedules/:id/history`           | List schedules and inspect their occurrences.                                                                                                                                                        |
+| `PATCH /schedules/:id`                                      | Set `status` to `paused`, `active`, or `canceled`.                                                                                                                                                   |
+| `PUT\|GET /artifacts?path=inputs/source.txt`                | Upload raw bytes or download a file in the Virtual workspace.                                                                                                                                        |
+| `POST /conversations/:id/direct`                            | From a signed-in browser, issue a host shell grant with `{ "seconds": 900 }`. Choose 1 to 3,600 seconds. Older browser clients can send `minutes` values of 10, 30, or 60.                           |
+| `GET /conversations/:id/direct`                             | From a signed-in browser, inspect that session’s grant and commands still finishing.                                                                                                                 |
+| `DELETE /direct/:grantId`                                   | From the browser session that issued the grant, revoke it for new host commands.                                                                                                                     |
+| `GET /direct/commands/:id`                                  | From the browser session that issued the grant, inspect a host command’s status, output, and exit code.                                                                                              |
 
 Scheduled runs execute in Virtual and can finish while the browser is closed, provided the worker and host stay online. Kick marks offline occurrences as missed and resumes the normal schedule. An interrupted tool action with an unknown outcome is recorded for review.
 

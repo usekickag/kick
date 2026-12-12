@@ -32,16 +32,19 @@ function nextTime(schedule: Schedule, due: number) {
   return wallTime(next, schedule.zone, schedule.hour, schedule.minute);
 }
 
-export function newSchedule(db: Db, input: {
-  title: string;
-  prompt: string;
-  skillId?: string;
-  agentId?: string;
-  cadence: Cadence;
-  date: string;
-  time: string;
-  zone: string;
-}) {
+export function newSchedule(
+  db: Db,
+  input: {
+    title: string;
+    prompt: string;
+    skillId?: string;
+    agentId?: string;
+    cadence: Cadence;
+    date: string;
+    time: string;
+    zone: string;
+  },
+) {
   if (input.skillId) getSkill(db, input.skillId);
   let first: number;
   let localTime: Temporal.PlainTime;
@@ -56,10 +59,21 @@ export function newSchedule(db: Db, input: {
   return db.transaction(() => {
     const id = randomUUID();
     const room = agentConversation(db, input.agentId ?? personalAgentId);
-    db.run(`INSERT INTO schedules(id, conversation_id, title, prompt, skill_id, cadence, zone,
+    db.run(
+      `INSERT INTO schedules(id, conversation_id, title, prompt, skill_id, cadence, zone,
       hour, minute, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
-      id, room.id, input.title, input.prompt, input.skillId ?? null, input.cadence, input.zone,
-      localTime.hour, localTime.minute, first, db.clock());
+      id,
+      room.id,
+      input.title,
+      input.prompt,
+      input.skillId ?? null,
+      input.cadence,
+      input.zone,
+      localTime.hour,
+      localTime.minute,
+      first,
+      db.clock(),
+    );
     return getSchedule(db, id);
   });
 }
@@ -72,8 +86,12 @@ export function getSchedule(db: Db, id: string) {
 
 function advance(db: Db, schedule: Schedule, due: number) {
   const next = nextTime(schedule, due);
-  db.run("UPDATE schedules SET next_at = ?, status = ? WHERE id = ?",
-    next, next === null ? "finished" : "active", schedule.id);
+  db.run(
+    "UPDATE schedules SET next_at = ?, status = ? WHERE id = ?",
+    next,
+    next === null ? "finished" : "active",
+    schedule.id,
+  );
   schedule.next_at = next;
 }
 
@@ -99,9 +117,12 @@ export function setSchedule(db: Db, id: string, status: "active" | "paused" | "c
 
 export function scheduleHistory(db: Db, id: string) {
   getSchedule(db, id);
-  return db.all(`SELECT o.schedule_id, o.due_at, o.run_id, coalesce(r.status, o.status) AS status
+  return db.all(
+    `SELECT o.schedule_id, o.due_at, o.run_id, coalesce(r.status, o.status) AS status
     FROM occurrences o LEFT JOIN runs r ON r.id = o.run_id
-    WHERE o.schedule_id = ? ORDER BY due_at DESC LIMIT 100`, id);
+    WHERE o.schedule_id = ? ORDER BY due_at DESC LIMIT 100`,
+    id,
+  );
 }
 
 export function dispatchDue(db: Db, recovered = false) {
@@ -111,13 +132,20 @@ export function dispatchDue(db: Db, recovered = false) {
     for (const schedule of due) {
       while (schedule.next_at !== null && schedule.next_at <= now) {
         const time = schedule.next_at;
-        const live = db.get(`SELECT r.id FROM occurrences o JOIN runs r ON r.id = o.run_id
-          WHERE o.schedule_id = ? AND r.status IN ('queued','running','waiting') LIMIT 1`, schedule.id);
+        const live = db.get(
+          `SELECT r.id FROM occurrences o JOIN runs r ON r.id = o.run_id
+          WHERE o.schedule_id = ? AND r.status IN ('queued','running','waiting') LIMIT 1`,
+          schedule.id,
+        );
         if (recovered || live) {
           recordMissed(db, schedule, time);
           continue;
         }
-        const already = db.get("SELECT due_at FROM occurrences WHERE schedule_id = ? AND due_at = ?", schedule.id, time);
+        const already = db.get(
+          "SELECT due_at FROM occurrences WHERE schedule_id = ? AND due_at = ?",
+          schedule.id,
+          time,
+        );
         if (!already) {
           const run = enqueue(db, schedule.conversation_id, schedule.prompt, "schedule", schedule.skill_id);
           db.run("INSERT INTO occurrences VALUES (?, ?, ?, 'queued')", schedule.id, time, run.id);

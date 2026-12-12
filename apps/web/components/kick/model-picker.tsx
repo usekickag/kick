@@ -50,35 +50,75 @@ export function ModelPicker({ model, visible, refresh }: { model: ModelInfo; vis
     }
   }
 
-  return <div ref={picker} className={styles.modelControl} onKeyDown={(event) => {
-    if (open && event.key === "Escape") { event.preventDefault(); close(); }
-  }}>
-    <Rounded>
-      <button ref={trigger} type="button" className={`${styles.control} ${styles.model}`} title={model.name}
-        aria-label={`Model: ${model.name}`} aria-expanded={open} aria-controls="kick-model-picker" onClick={() => {
-          if (!open) {
-            setName(model.provider === "preview" ? "" : model.name);
-            setError("");
-          }
-          setOpen(!open);
-        }}>
-        {model.provider === "openai" && <KickIcon name="openai" />}
-        <span>{model.name}</span>
-      </button>
-    </Rounded>
-    <Popover id="kick-model-picker" open={open} fluid>
-      <div className={styles.modelEntry}>
-        <TextField ref={input} aria-label="Model ID" placeholder="Model ID..." autoComplete="off"
-          spellCheck={false} maxLength={200} disabled={busy} value={name} onChange={(event) => setName(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void save(); }
-          }} />
-        <Rounded>
-          <button type="button" className={styles.modelApply} aria-label="Apply model" disabled={busy || !name.trim()}
-            onClick={() => void save()}><KickIcon name="sign-in-arrow" /></button>
-        </Rounded>
-      </div>
-      {error && <span className={styles.pickerNotice} role="alert">{error}</span>}
-    </Popover>
-  </div>;
+  return (
+    <div
+      ref={picker}
+      className={styles.modelControl}
+      onKeyDown={(event) => {
+        if (open && event.key === "Escape") {
+          event.preventDefault();
+          close();
+        }
+      }}
+    >
+      <Rounded>
+        <button
+          ref={trigger}
+          type="button"
+          className={`${styles.control} ${styles.model}`}
+          title={model.name}
+          aria-label={`Model: ${model.name}`}
+          aria-expanded={open}
+          aria-controls="kick-model-picker"
+          onClick={() => {
+            if (!open) {
+              setName(model.provider === "preview" ? "" : model.name);
+              setError("");
+            }
+            setOpen(!open);
+          }}
+        >
+          {model.provider === "openai" && <KickIcon name="openai" />}
+          <span>{model.name}</span>
+        </button>
+      </Rounded>
+      <Popover id="kick-model-picker" open={open} fluid>
+        <div className={styles.modelEntry}>
+          <TextField
+            ref={input}
+            aria-label="Model ID"
+            placeholder="Model ID..."
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={200}
+            disabled={busy}
+            value={name}
+            onChange={(event) => setName(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void save();
+              }
+            }}
+          />
+          <Rounded>
+            <button
+              type="button"
+              className={styles.modelApply}
+              aria-label="Apply model"
+              disabled={busy || !name.trim()}
+              onClick={() => void save()}
+            >
+              <KickIcon name="sign-in-arrow" />
+            </button>
+          </Rounded>
+        </div>
+        {error && (
+          <span className={styles.pickerNotice} role="alert">
+            {error}
+          </span>
+        )}
+      </Popover>
+    </div>
+  );
 }

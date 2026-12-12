@@ -16,12 +16,13 @@ export type ModelStep = {
   calls: ModelCall[];
   messages: ModelMessage[];
 };
-export type ModelDriver = (
-  input: {
-    system: string; messages: ModelMessage[]; tools: Record<string, ToolDefinition>; signal: AbortSignal;
-    onTextDelta?: (text: string) => void;
-  },
-) => Promise<ModelStep>;
+export type ModelDriver = (input: {
+  system: string;
+  messages: ModelMessage[];
+  tools: Record<string, ToolDefinition>;
+  signal: AbortSignal;
+  onTextDelta?: (text: string) => void;
+}) => Promise<ModelStep>;
 
 const httpUrl = z.url({ protocol: /^https?$/ });
 const providerFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });
@@ -39,9 +40,10 @@ export function modelFromEnv(name = process.env.KICK_MODEL?.trim()): ModelDriver
   if (provider === "compatible" && !url.success) {
     throw new Error("Set KICK_MODEL_BASE_URL to an HTTP(S) provider endpoint in .env");
   }
-  const model = provider === "openai"
-    ? createOpenAI({ apiKey, fetch: providerFetch })(name)
-    : createOpenAICompatible({ name: "kick-compatible", baseURL: url.data!, apiKey, fetch: providerFetch })(name);
+  const model =
+    provider === "openai"
+      ? createOpenAI({ apiKey, fetch: providerFetch })(name)
+      : createOpenAICompatible({ name: "kick-compatible", baseURL: url.data!, apiKey, fetch: providerFetch })(name);
   return async ({ system, messages, tools, signal, onTextDelta }) => {
     const definitions: ToolSet = {};
     for (const [name, definition] of Object.entries(tools)) {
@@ -49,12 +51,21 @@ export function modelFromEnv(name = process.env.KICK_MODEL?.trim()): ModelDriver
     }
 
     const options = {
-      model, system, messages, tools: definitions, maxRetries: 0,
+      model,
+      system,
+      messages,
+      tools: definitions,
+      maxRetries: 0,
       abortSignal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
     };
     if (onTextDelta) {
       let failed = false;
-      const result = streamText({ ...options, onError: () => { failed = true; } });
+      const result = streamText({
+        ...options,
+        onError: () => {
+          failed = true;
+        },
+      });
       for await (const delta of result.textStream) onTextDelta(delta);
       if (failed) throw new Error("The model stream failed");
       const [text, calls, response] = await Promise.all([result.text, result.toolCalls, result.response]);
@@ -79,10 +90,18 @@ export type ModelSelection = { info(): ModelInfo; select(name: string): ModelInf
 export function modelSelection(db: Db, fallback?: { info: ModelInfo; driver: ModelDriver }): ModelSelection {
   const provider = providerName();
   const defaultName = process.env.KICK_MODEL?.trim() || "";
-  const source = createHash("sha256").update(JSON.stringify([
-    provider, provider === "compatible" ? process.env.KICK_MODEL_BASE_URL?.trim() : null, defaultName,
-  ])).digest("hex");
-  const selected = () => db.get<{ name: string }>("SELECT name FROM model_selection WHERE slot = 1 AND source = ?", source)?.name ?? defaultName;
+  const source = createHash("sha256")
+    .update(
+      JSON.stringify([
+        provider,
+        provider === "compatible" ? process.env.KICK_MODEL_BASE_URL?.trim() : null,
+        defaultName,
+      ]),
+    )
+    .digest("hex");
+  const selected = () =>
+    db.get<{ name: string }>("SELECT name FROM model_selection WHERE slot = 1 AND source = ?", source)?.name ??
+    defaultName;
   let cached: { name: string; model: ModelDriver } | undefined;
 
   function driverFor(name: string) {
@@ -105,10 +124,17 @@ export function modelSelection(db: Db, fallback?: { info: ModelInfo; driver: Mod
       return !name && fallback ? fallback.driver : driverFor(name);
     },
     select(name) {
-      try { driverFor(name); }
-      catch (error) { throw new HttpError(409, error instanceof Error ? error.message : "Kick’s model provider is unavailable."); }
-      db.run(`INSERT INTO model_selection (slot, source, name) VALUES (1, ?, ?)
-        ON CONFLICT(slot) DO UPDATE SET source = excluded.source, name = excluded.name`, source, name);
+      try {
+        driverFor(name);
+      } catch (error) {
+        throw new HttpError(409, error instanceof Error ? error.message : "Kick’s model provider is unavailable.");
+      }
+      db.run(
+        `INSERT INTO model_selection (slot, source, name) VALUES (1, ?, ?)
+        ON CONFLICT(slot) DO UPDATE SET source = excluded.source, name = excluded.name`,
+        source,
+        name,
+      );
       return { name, provider };
     },
   };

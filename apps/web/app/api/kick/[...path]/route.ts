@@ -8,7 +8,10 @@ type Context = { params: Promise<{ path: string[] }> };
 
 async function proxy(request: Request, context: Context) {
   const { path } = await context.params;
-  if (path[0] === "browser-session" || path.some((part) => !part || part === "." || part === ".." || /[/\\%\p{Cc}]/u.test(part))) {
+  if (
+    path[0] === "browser-session" ||
+    path.some((part) => !part || part === "." || part === ".." || /[/\\%\p{Cc}]/u.test(part))
+  ) {
     return Response.json({ error: "Invalid API path" }, { status: 400 });
   }
   const upstream = new URL(process.env.KICK_WORKER_URL ?? "http://127.0.0.1:4311");
@@ -43,22 +46,30 @@ async function proxy(request: Request, context: Context) {
       }
     } else {
       if (path[0] === "direct" || path.at(-1) === "direct") {
-        return Response.json({ error: "Direct is unavailable. Run Kick setup to configure browser access." }, { status: 503 });
+        return Response.json(
+          { error: "Direct is unavailable. Run Kick setup to configure browser access." },
+          { status: 503 },
+        );
       }
       headers.set("authorization", "Bearer " + auth.apiToken);
     }
     signal = AbortSignal.any([
-      signal, session.abort.signal, AbortSignal.timeout(Math.max(1, session.expiresAt - Date.now())),
+      signal,
+      session.abort.signal,
+      AbortSignal.timeout(Math.max(1, session.expiresAt - Date.now())),
     ]);
   }
-  const body = method === "GET" || method === "HEAD" || !request.body
-    ? undefined
-    : request.body;
+  const body = method === "GET" || method === "HEAD" || !request.body ? undefined : request.body;
 
   let upstreamResponse: Response;
   try {
     const init: RequestInit & { duplex?: "half" } = {
-      method, headers, body, signal, cache: "no-store", redirect: "error",
+      method,
+      headers,
+      body,
+      signal,
+      cache: "no-store",
+      redirect: "error",
     };
     if (body) init.duplex = "half";
     upstreamResponse = await fetch(upstream, init);
@@ -68,7 +79,13 @@ async function proxy(request: Request, context: Context) {
   if (upstreamResponse.ok) renewDirect?.();
 
   const responseHeaders = new Headers({ "cache-control": "no-store", "x-content-type-options": "nosniff" });
-  for (const name of ["content-type", "content-disposition", "cache-control", "x-accel-buffering", "x-kick-bridge-proof"]) {
+  for (const name of [
+    "content-type",
+    "content-disposition",
+    "cache-control",
+    "x-accel-buffering",
+    "x-kick-bridge-proof",
+  ]) {
     const value = upstreamResponse.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }

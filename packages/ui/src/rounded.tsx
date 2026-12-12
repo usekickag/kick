@@ -10,5 +10,9 @@ export function Rounded({ children, radius = 62 }: RoundedProps) {
   const ref = useRef<HTMLElement>(null);
   const fallback = radius + "px";
   useSmoothCorners(ref, { radius, smoothing: 0.67 }, { fallbackBorderRadius: fallback });
-  return <Slot ref={ref} style={{ borderRadius: fallback }}>{children}</Slot>;
+  return (
+    <Slot ref={ref} style={{ borderRadius: fallback }}>
+      {children}
+    </Slot>
+  );
 }

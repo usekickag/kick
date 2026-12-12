@@ -38,10 +38,15 @@ export function Workspace({ children }: { children?: ReactNode }) {
         const link = label.parentElement;
         if (!link) continue;
         const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(link);
-        const width = label.getBoundingClientRect().width + Number.parseFloat(paddingInlineStart) + Number.parseFloat(paddingInlineEnd);
+        const width =
+          label.getBoundingClientRect().width +
+          Number.parseFloat(paddingInlineStart) +
+          Number.parseFloat(paddingInlineEnd);
         if (link === selected) {
           const target = { left, width: width + iconSpace };
-          setPill((previous) => previous?.left === target.left && previous.width === target.width ? previous : target);
+          setPill((previous) =>
+            previous?.left === target.left && previous.width === target.width ? previous : target,
+          );
           break;
         }
         left += width + gap;
@@ -74,7 +79,9 @@ export function Workspace({ children }: { children?: ReactNode }) {
 
     event.preventDefault();
     const fade = element.animate([{ opacity }, { opacity: 0 }], {
-      duration: 90, easing: "ease-in", fill: "forwards",
+      duration: 90,
+      easing: "ease-in",
+      fill: "forwards",
     });
     outgoingFade.current = fade;
     const fallback = setTimeout(() => {
@@ -82,16 +89,22 @@ export function Workspace({ children }: { children?: ReactNode }) {
       fade.cancel();
       outgoingFade.current = null;
     }, 450);
-    void fade.finished.then(() => {
-      if (outgoingFade.current === fade) router.push(href);
-    }, () => clearTimeout(fallback));
+    void fade.finished.then(
+      () => {
+        if (outgoingFade.current === fade) router.push(href);
+      },
+      () => clearTimeout(fallback),
+    );
   }
 
-  useLayoutEffect(() => () => {
-    const fade = outgoingFade.current;
-    outgoingFade.current = null;
-    fade?.cancel();
-  }, []);
+  useLayoutEffect(
+    () => () => {
+      const fade = outgoingFade.current;
+      outgoingFade.current = null;
+      fade?.cancel();
+    },
+    [],
+  );
 
   return (
     <main className={styles.workspace}>
@@ -99,16 +112,29 @@ export function Workspace({ children }: { children?: ReactNode }) {
         <Rounded>
           <nav className={styles.navigation} aria-label="Main navigation">
             <div ref={strip} className={styles.tabs}>
-              {pill && <div aria-hidden="true" className={styles.pillPosition}
-                style={{ width: pill.width, transform: `translateX(${pill.left}px)` }}>
-                <Rounded><div className={styles.pill} data-tab={tab} /></Rounded>
-              </div>}
+              {pill && (
+                <div
+                  aria-hidden="true"
+                  className={styles.pillPosition}
+                  style={{ width: pill.width, transform: `translateX(${pill.left}px)` }}
+                >
+                  <Rounded>
+                    <div className={styles.pill} data-tab={tab} />
+                  </Rounded>
+                </div>
+              )}
               {tabs.map(({ id, label, href }) => (
                 <Rounded key={id}>
-                  <Link href={href} aria-current={tab === id ? "page" : undefined} className={styles.tab}
-                    onNavigate={(event) => navigate(event, href)}>
+                  <Link
+                    href={href}
+                    aria-current={tab === id ? "page" : undefined}
+                    className={styles.tab}
+                    onNavigate={(event) => navigate(event, href)}
+                  >
                     <span className={styles.tabLeading} aria-hidden="true">
-                      <span className={styles.tabIcon}><KickIcon name={id} /></span>
+                      <span className={styles.tabIcon}>
+                        <KickIcon name={id} />
+                      </span>
                     </span>
                     <span data-tab-label>{label}</span>
                   </Link>
@@ -121,7 +147,9 @@ export function Workspace({ children }: { children?: ReactNode }) {
           </nav>
         </Rounded>
       </div>
-      <div ref={view} className={styles.tabView} data-tab-view>{children}</div>
+      <div ref={view} className={styles.tabView} data-tab-view>
+        {children}
+      </div>
     </main>
   );
 }

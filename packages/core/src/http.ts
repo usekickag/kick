@@ -66,4 +66,3 @@ export async function readJson(req: IncomingMessage): Promise<unknown> {
     throw new HttpError(400, "Invalid JSON");
   }
 }
-

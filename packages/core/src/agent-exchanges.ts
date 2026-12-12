@@ -20,7 +20,11 @@ type Exchange = {
 };
 type TerminalExchange = Exchange & { sender_status: Run["status"]; recipient_status: Run["status"] };
 export type AgentReply = {
-  agentId: string; exchangeId: string; status: Status; reply: string | null; reason?: string;
+  agentId: string;
+  exchangeId: string;
+  status: Status;
+  reply: string | null;
+  reason?: string;
 };
 
 function getExchange(db: Db, id: string) {
@@ -29,11 +33,16 @@ function getExchange(db: Db, id: string) {
 
 function record(db: Db, exchange: Exchange, type: string, extra: object = {}) {
   const pair = db.all<{ id: string; conversation_id: string }>(
-    "SELECT id, conversation_id FROM runs WHERE id IN (?, ?)", exchange.sender_run_id, exchange.recipient_run_id,
+    "SELECT id, conversation_id FROM runs WHERE id IN (?, ?)",
+    exchange.sender_run_id,
+    exchange.recipient_run_id,
   );
   const details = {
-    exchangeId: exchange.id, projectId: exchange.project_id,
-    senderAgentId: exchange.sender_agent_id, recipientAgentId: exchange.recipient_agent_id, ...extra,
+    exchangeId: exchange.id,
+    projectId: exchange.project_id,
+    senderAgentId: exchange.sender_agent_id,
+    recipientAgentId: exchange.recipient_agent_id,
+    ...extra,
   };
   for (const run of pair) db.event(run.conversation_id, run.id, "agent." + type, details);
 }
@@ -50,7 +59,9 @@ function enqueueExchange(db: Db, run: Run, callId: string, recipientId: string, 
     `SELECT source.project_id, a.name AS sender_name
        FROM project_agents source JOIN project_agents target ON source.project_id = target.project_id
        JOIN agents a ON a.id = source.agent_id
-       WHERE source.agent_id = ? AND target.agent_id = ?`, sender, recipientId,
+       WHERE source.agent_id = ? AND target.agent_id = ?`,
+    sender,
+    recipientId,
   );
   if (!membership) throw new HttpError(403, "Agents can only contact peers in the same project");
   const existing = getExchange(db, id);
@@ -63,21 +74,39 @@ function enqueueExchange(db: Db, run: Run, callId: string, recipientId: string, 
   const current = db.get<Run>("SELECT * FROM runs WHERE id = ?", run.id);
   if (current?.status !== "running" || current.stop_requested) throw new HttpError(409, "Run is no longer active");
   // A chain of outstanding consultations may not lead back to its sender.
-  const cycle = db.get(`WITH RECURSIVE dependencies(agent_id) AS (
+  const cycle = db.get(
+    `WITH RECURSIVE dependencies(agent_id) AS (
       SELECT ? UNION
       SELECT e.recipient_agent_id FROM agent_exchanges e JOIN dependencies d ON d.agent_id = e.sender_agent_id
       WHERE e.project_id = ? AND e.status = 'pending'
-    ) SELECT agent_id FROM dependencies WHERE agent_id = ?`, recipientId, membership.project_id, sender);
+    ) SELECT agent_id FROM dependencies WHERE agent_id = ?`,
+    recipientId,
+    membership.project_id,
+    sender,
+  );
   if (cycle) throw new HttpError(409, "That request would make agents wait on each other");
   const target = agentConversation(db, recipientId);
-  const header = (delegated ? "Delegated task from the project orchestrator " : "Project message from ")
-    + JSON.stringify(membership.sender_name) + " (agent " + sender + "). ";
+  const header =
+    (delegated ? "Delegated task from the project orchestrator " : "Project message from ") +
+    JSON.stringify(membership.sender_name) +
+    " (agent " +
+    sender +
+    "). ";
   const instruction = delegated
     ? "Complete the assigned work and return the result to that agent. Include any artifact paths and blockers."
     : "Reply directly to that agent.";
   const child = enqueue(db, target.id, header + instruction + "\n\n" + question, "agent", null, undefined, sender);
-  db.run(`INSERT INTO agent_exchanges VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NULL, ?)`,
-    id, membership.project_id, sender, recipientId, run.id, child.id, question, db.clock());
+  db.run(
+    `INSERT INTO agent_exchanges VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NULL, ?)`,
+    id,
+    membership.project_id,
+    sender,
+    recipientId,
+    run.id,
+    child.id,
+    question,
+    db.clock(),
+  );
   const exchange = getExchange(db, id)!;
   record(db, exchange, "request", { question, delegated });
   return exchange;
@@ -88,16 +117,20 @@ type Assignment = { agentId: string; task: string };
 export function startDelegation(db: Db, run: Run, callId: string, assignments: Assignment[]) {
   return db.transaction(() => {
     const sender = conversation(db, run.conversation_id).agent_id;
-    if (!orchestratedProject(db, sender)) throw new HttpError(403, "Only the assigned project orchestrator can delegate tasks");
+    if (!orchestratedProject(db, sender))
+      throw new HttpError(403, "Only the assigned project orchestrator can delegate tasks");
     return assignments.map(({ agentId, task }, index) =>
-      enqueueExchange(db, run, JSON.stringify(["delegate", callId, index]), agentId, task, true));
+      enqueueExchange(db, run, JSON.stringify(["delegate", callId, index]), agentId, task, true),
+    );
   });
 }
 
 function finish(db: Db, exchange: Exchange, status: Exclude<Status, "pending">, answer: string | null) {
   const changed = db.run(
     "UPDATE agent_exchanges SET status = ?, answer = ? WHERE id = ? AND status = 'pending'",
-    status, answer, exchange.id,
+    status,
+    answer,
+    exchange.id,
   );
   if (changed.changes) record(db, exchange, status === "replied" ? "reply" : status, answer ? { answer } : {});
   return Boolean(changed.changes);
@@ -127,7 +160,8 @@ export function settleAgentExchanges(db: Db) {
       if (exchange.recipient_status === "completed") {
         const reply = db.get<{ text: string }>(
           `SELECT text FROM messages WHERE run_id = ? AND role = 'assistant' AND kind IN ('result','question','message')
-           ORDER BY CASE kind WHEN 'result' THEN 0 ELSE 1 END, seq DESC LIMIT 1`, exchange.recipient_run_id,
+           ORDER BY CASE kind WHEN 'result' THEN 0 ELSE 1 END, seq DESC LIMIT 1`,
+          exchange.recipient_run_id,
         );
         finish(db, exchange, reply ? "replied" : "failed", reply?.text ?? null);
       } else if (["stopped", "failed", "interrupted"].includes(exchange.recipient_status)) {
@@ -139,17 +173,28 @@ export function settleAgentExchanges(db: Db) {
   });
 }
 
-async function waitForReplies(db: Db, run: Run, exchanges: Exchange[], signal: AbortSignal, timeoutMs: number): Promise<AgentReply[]> {
-  const results = (reason?: string) => exchanges.map((exchange) => {
-    const current = getExchange(db, exchange.id)!;
-    return {
-      agentId: current.recipient_agent_id, exchangeId: current.id, status: current.status, reply: current.answer,
-      ...(current.status === "canceled" && reason ? { reason } : {}),
-    };
-  });
-  const cancelPending = () => db.transaction(() => {
-    for (const exchange of exchanges) cancel(db, exchange);
-  });
+async function waitForReplies(
+  db: Db,
+  run: Run,
+  exchanges: Exchange[],
+  signal: AbortSignal,
+  timeoutMs: number,
+): Promise<AgentReply[]> {
+  const results = (reason?: string) =>
+    exchanges.map((exchange) => {
+      const current = getExchange(db, exchange.id)!;
+      return {
+        agentId: current.recipient_agent_id,
+        exchangeId: current.id,
+        status: current.status,
+        reply: current.answer,
+        ...(current.status === "canceled" && reason ? { reason } : {}),
+      };
+    });
+  const cancelPending = () =>
+    db.transaction(() => {
+      for (const exchange of exchanges) cancel(db, exchange);
+    });
   const wait = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
   try {
     for (;;) {
@@ -169,7 +214,14 @@ async function waitForReplies(db: Db, run: Run, exchanges: Exchange[], signal: A
   }
 }
 
-export async function askAgent(db: Db, run: Run, callId: string, agentId: string, question: string, signal: AbortSignal) {
+export async function askAgent(
+  db: Db,
+  run: Run,
+  callId: string,
+  agentId: string,
+  question: string,
+  signal: AbortSignal,
+) {
   signal.throwIfAborted();
   const exchange = startExchange(db, run, callId, agentId, question);
   const [reply] = await waitForReplies(db, run, [exchange], signal, 90_000);

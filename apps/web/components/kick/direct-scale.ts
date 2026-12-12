@@ -8,13 +8,14 @@ export function sliderPosition(seconds: number) {
   const clamped = Math.max(0, Math.min(directMarks[3], seconds));
   const end = directMarks.findIndex((mark, index) => index > 0 && clamped <= mark);
   const from = directMarks[end - 1];
-  return ((end - 1) + (clamped - from) / (directMarks[end] - from)) * segmentWidth;
+  return (end - 1 + (clamped - from) / (directMarks[end] - from)) * segmentWidth;
 }
 
 export function sliderDuration(position: number) {
   const nearest = Math.round(position / segmentWidth) * segmentWidth;
   const selected = Math.abs(position - nearest) <= snapDistance ? nearest : position;
   const segment = Math.min(directMarks.length - 2, Math.floor(selected / segmentWidth));
-  return Math.round(directMarks[segment] +
-    (selected / segmentWidth - segment) * (directMarks[segment + 1] - directMarks[segment]));
+  return Math.round(
+    directMarks[segment] + (selected / segmentWidth - segment) * (directMarks[segment + 1] - directMarks[segment]),
+  );
 }

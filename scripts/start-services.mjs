@@ -19,7 +19,10 @@ async function launch(root, name, executable, args, env = process.env) {
   const log = await open(join(state, `${name}.log`), "a");
   try {
     const child = spawn(executable, args, {
-      cwd: root, env, detached: true, windowsHide: true,
+      cwd: root,
+      env,
+      detached: true,
+      windowsHide: true,
       stdio: ["ignore", log.fd, log.fd],
     });
     await once(child, "spawn");
@@ -39,30 +42,52 @@ export async function startVirtual(root, settings, until) {
   if (await ready()) return;
 
   const child = await launch(root, "virtual-wsl", "wsl.exe", [
-    "--distribution", distro, "--user", "root", "--cd", resolve(root), "--exec", "sh", "docker/virtual-wsl.sh",
+    "--distribution",
+    distro,
+    "--user",
+    "root",
+    "--cd",
+    resolve(root),
+    "--exec",
+    "sh",
+    "docker/virtual-wsl.sh",
   ]);
   await writeFile(join(root, ".kick", "virtual-wsl.pid"), `${child.pid}\n`);
-  await until(async () => {
-    if (child.exitCode !== null) throw new Error("WSL Virtual stopped during startup. Check .kick/virtual-wsl.log.");
-    return ready();
-  }, 20_000, "WSL Virtual did not become ready. Check .kick/virtual-wsl.log.");
+  await until(
+    async () => {
+      if (child.exitCode !== null) throw new Error("WSL Virtual stopped during startup. Check .kick/virtual-wsl.log.");
+      return ready();
+    },
+    20_000,
+    "WSL Virtual did not become ready. Check .kick/virtual-wsl.log.",
+  );
 }
 
 async function runningBridge(pidFile, binaries) {
-  const pid = Number(await readFile(pidFile, "utf8").catch((error) => {
-    if (error.code === "ENOENT") return "";
-    throw error;
-  }));
+  const pid = Number(
+    await readFile(pidFile, "utf8").catch((error) => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    }),
+  );
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     if (process.platform === "win32") {
-      const path = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-        `(Get-Process -Id ${pid} -ErrorAction Stop).Path`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      const path = execFileSync(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction Stop).Path`],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+      ).trim();
       return binaries.some((binary) => binary.toLowerCase() === path.toLowerCase());
     }
-    const path = process.platform === "linux" ? await readlink(`/proc/${pid}/exe`)
-      : execFileSync("ps", ["-p", String(pid), "-o", "comm="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const path =
+      process.platform === "linux"
+        ? await readlink(`/proc/${pid}/exe`)
+        : execFileSync("ps", ["-p", String(pid), "-o", "comm="], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+          }).trim();
     return binaries.includes(path);
   } catch {
     return false;
@@ -77,29 +102,45 @@ export async function startDirect(root, settings, webAddress, until) {
   const release = join(root, "bridge", "target", "release", file);
   const pidFile = join(root, ".kick", "direct-bridge.pid");
   if (!(await runningBridge(pidFile, [debug, release]))) {
-    const sources = await Promise.all(["Cargo.toml", "Cargo.lock", "src/main.rs"].map((path) => stat(join(root, "bridge", path))));
+    const sources = await Promise.all(
+      ["Cargo.toml", "Cargo.lock", "src/main.rs"].map((path) => stat(join(root, "bridge", path))),
+    );
     const sourceChanged = Math.max(...sources.map((item) => item.mtimeMs));
-    const candidates = await Promise.all([debug, release].map(async (path) => ({
-      path, changed: (await stat(path).catch(() => undefined))?.mtimeMs ?? 0,
-    })));
+    const candidates = await Promise.all(
+      [debug, release].map(async (path) => ({
+        path,
+        changed: (await stat(path).catch(() => undefined))?.mtimeMs ?? 0,
+      })),
+    );
     const current = candidates.find(({ changed }) => changed >= sourceChanged);
     const binary = current?.path ?? debug;
     if (!current) {
-      const build = spawnSync("cargo", ["build", "--locked", "--manifest-path", join(root, "bridge", "Cargo.toml")], { cwd: root, stdio: "inherit" });
+      const build = spawnSync("cargo", ["build", "--locked", "--manifest-path", join(root, "bridge", "Cargo.toml")], {
+        cwd: root,
+        stdio: "inherit",
+      });
       if (build.error?.code === "ENOENT") throw new Error("Install Rust and add cargo to your PATH to start Direct.");
-      if (build.error || build.status !== 0 || !existsSync(binary)) throw new Error("The Direct bridge could not be built.");
+      if (build.error || build.status !== 0 || !existsSync(binary))
+        throw new Error("The Direct bridge could not be built.");
     }
     const url = process.env.KICK_BRIDGE_URL ?? settings.KICK_BRIDGE_URL ?? `${webAddress}/api/kick`;
     const child = await launch(root, "direct-bridge", binary, [], {
-      ...process.env, KICK_BRIDGE_TOKEN: token, KICK_BRIDGE_URL: url,
+      ...process.env,
+      KICK_BRIDGE_TOKEN: token,
+      KICK_BRIDGE_URL: url,
     });
     await writeFile(pidFile, `${child.pid}\n`);
   }
 
-  await until(async () => {
-    const response = await fetch(`${webAddress}/api/kick/health`, {
-      signal: AbortSignal.timeout(1_000), redirect: "error",
-    }).catch(() => undefined);
-    return response?.ok && (await response.json()).bridgeOnline === true;
-  }, 8_000, "Direct did not connect. Check .kick/direct-bridge.log.");
+  await until(
+    async () => {
+      const response = await fetch(`${webAddress}/api/kick/health`, {
+        signal: AbortSignal.timeout(1_000),
+        redirect: "error",
+      }).catch(() => undefined);
+      return response?.ok && (await response.json()).bridgeOnline === true;
+    },
+    8_000,
+    "Direct did not connect. Check .kick/direct-bridge.log.",
+  );
 }

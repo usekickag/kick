@@ -12,21 +12,35 @@ export type MessageBubbleProps = {
 };
 
 export function MessageBubble({ children, tone = "agent", enter, formatted }: MessageBubbleProps) {
-  return <div className={styles.bubblePosition} data-enter={enter || undefined} data-tone={tone}>
-    <Rounded radius={21}>{formatted
-      ? <div className={`${styles.bubble} ${styles.markdown}`}>{children}</div>
-      : <p className={styles.bubble}>{children}</p>}</Rounded>
-  </div>;
+  return (
+    <div className={styles.bubblePosition} data-enter={enter || undefined} data-tone={tone}>
+      <Rounded radius={21}>
+        {formatted ? (
+          <div className={`${styles.bubble} ${styles.markdown}`}>{children}</div>
+        ) : (
+          <p className={styles.bubble}>{children}</p>
+        )}
+      </Rounded>
+    </div>
+  );
 }
 
 export function MarkdownTable({ children }: { children?: ReactNode }) {
-  return <div className={styles.markdownTable}><table>{children}</table></div>;
+  return (
+    <div className={styles.markdownTable}>
+      <table>{children}</table>
+    </div>
+  );
 }
 
 export type RetryButtonProps = { message: string; onClick: () => void };
 
 export function RetryButton({ message, onClick }: RetryButtonProps) {
-  return <Rounded radius={21}>
-    <button type="button" className={styles.retry} onClick={onClick}>Failed · {message} <span>Retry…</span></button>
-  </Rounded>;
+  return (
+    <Rounded radius={21}>
+      <button type="button" className={styles.retry} onClick={onClick}>
+        Failed · {message} <span>Retry…</span>
+      </button>
+    </Rounded>
+  );
 }

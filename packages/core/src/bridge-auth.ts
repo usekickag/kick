@@ -16,9 +16,15 @@ export function bridgeAuthentication(token: string) {
     const body = await readBody(req);
     const now = Date.now();
     const expected = createHmac("sha256", token)
-      .update(`kick-bridge-v1 request\n${route}\n${timestamp}\n${nonce}\n`).update(body).digest("base64url");
-    if (expires <= now || issued > now + requestLifetime || seenNonces.has(nonce) ||
-        !timingSafeEqual(Buffer.from(tag), Buffer.from(expected))) {
+      .update(`kick-bridge-v1 request\n${route}\n${timestamp}\n${nonce}\n`)
+      .update(body)
+      .digest("base64url");
+    if (
+      expires <= now ||
+      issued > now + requestLifetime ||
+      seenNonces.has(nonce) ||
+      !timingSafeEqual(Buffer.from(tag), Buffer.from(expected))
+    ) {
       throw new HttpError(401, "A fresh signed Direct bridge request is required");
     }
     for (const [previous, deadline] of seenNonces) {
@@ -28,16 +34,23 @@ export function bridgeAuthentication(token: string) {
 
     return {
       json(): unknown {
-        try { return JSON.parse(body.toString("utf8")); }
-        catch { throw new HttpError(400, "Invalid JSON"); }
+        try {
+          return JSON.parse(body.toString("utf8"));
+        } catch {
+          throw new HttpError(400, "Invalid JSON");
+        }
       },
       send(status: number, data: object) {
         const payload = JSON.stringify(data);
         const proof = createHmac("sha256", token)
-          .update(`kick-bridge-v1 response\n${route}\n${timestamp}\n${nonce}\n${status}\n`).update(payload).digest("base64url");
+          .update(`kick-bridge-v1 response\n${route}\n${timestamp}\n${nonce}\n${status}\n`)
+          .update(payload)
+          .digest("base64url");
         res.writeHead(status, {
-          "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
-          "x-content-type-options": "nosniff", "x-kick-bridge-proof": proof,
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          "x-kick-bridge-proof": proof,
         });
         res.end(payload);
       },

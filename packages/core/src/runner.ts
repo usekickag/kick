@@ -3,9 +3,7 @@ import type { ModelMessage, ToolContent } from "ai";
 import { ZodError } from "zod";
 import { settleAgentExchanges } from "./agent-exchanges.ts";
 import type { AgentReply } from "./agent-exchanges.ts";
-import {
-  addMessage, claimRun, conversation, hasGuidance, history, setRunState, takeGuidance,
-} from "./chat.ts";
+import { addMessage, claimRun, conversation, hasGuidance, history, setRunState, takeGuidance } from "./chat.ts";
 import type { Run } from "./chat.ts";
 import { personalAgentId } from "./database.ts";
 import type { Db } from "./database.ts";
@@ -42,8 +40,12 @@ export class Runner {
   readonly consulting = new Set<string>();
   readonly draftFor?: (run: Run) => ((text: string) => void) | undefined;
 
-  constructor(db: Db, model: ModelDriver | Pick<ModelSelection, "driver">, virtual: VirtualClient,
-    draftFor?: (run: Run) => ((text: string) => void) | undefined) {
+  constructor(
+    db: Db,
+    model: ModelDriver | Pick<ModelSelection, "driver">,
+    virtual: VirtualClient,
+    draftFor?: (run: Run) => ((text: string) => void) | undefined,
+  ) {
     this.db = db;
     this.model = model;
     this.virtual = virtual;
@@ -90,7 +92,8 @@ export class Runner {
       if (!delegated.size) return;
       const replies = [...delegated.values()].map(({ agentId, reply, status, reason }) => {
         const name = db.get<{ name: string }>("SELECT name FROM agents WHERE id = ?", agentId)?.name ?? agentId;
-        const text = reply ?? reason ?? (status === "canceled" ? "Assignment canceled." : "Assignment did not return a result.");
+        const text =
+          reply ?? reason ?? (status === "canceled" ? "Assignment canceled." : "Assignment did not return a result.");
         return name + "\n" + text;
       });
       publish("result", "Project replies\n\n" + replies.join("\n\n"));
@@ -113,27 +116,42 @@ export class Runner {
           addContext(context, "user", guidance.text);
           if (guidance.skill_id) activeSkill = guidance.skill_id;
         }
-        const skill = activeSkill
-          ? db.get<Skill>("SELECT * FROM skills WHERE id = ?", activeSkill)
-          : undefined;
+        const skill = activeSkill ? db.get<Skill>("SELECT * FROM skills WHERE id = ?", activeSkill) : undefined;
         if (activeSkill && !skill) throw new HttpError(409, "The selected skill was deleted");
         const memories = memoryContext(db, chat.agent_id).map((entry) => entry.text);
         const tools = definitions(db, run, virtual.toolsAvailable);
-        const directAccess = "direct_shell" in tools ? "Direct is enabled for this run."
-          : !run.browser_session_id ? "Direct requires a signed-in browser run with a timed grant."
-          : directStatus(db, run.conversation_id).online
-            ? "Direct is available but has no grant for this run. For host work, ask the user to choose Direct and a duration in the web composer, then continue from that browser session."
-            : "The Direct bridge is offline. For host work, ask the user to start the bridge and grant Direct time in the web composer, then message you to continue.";
-        const system = "Your agent name is " + JSON.stringify(agentName) + ".\n"
-          + (personal ? kickVoice + "\n" : "Be conversational and direct.\n") + chatMessageProtocol + "\n" + instructions
-          + (personal ? "\n" + kickMessagingExample : "")
-          + "\n" + (virtual.toolsAvailable ? "Virtual is enabled for this run."
-            : "The Virtual desktop is disconnected. For isolated computer work, ask the user to start the Virtual service and message you to continue.")
-          + "\n" + directAccess
-          + "\nSaved preferences: " + JSON.stringify(memories)
-          + ("delegate_tasks" in tools ? "\nYou coordinate this project. Delegate suitable work, then give the requester a consolidated result that identifies completed work, any artifact paths, and outstanding blockers." : "")
-          + (run.origin === "agent" ? "\nThis run answers another project agent. Put any clarification in your reply." : "")
-          + (skill ? "\nSelected skill: " + JSON.stringify({ name: skill.name, markdown: skill.markdown }) : "");
+        const directAccess =
+          "direct_shell" in tools
+            ? "Direct is enabled for this run."
+            : !run.browser_session_id
+              ? "Direct requires a signed-in browser run with a timed grant."
+              : directStatus(db, run.conversation_id).online
+                ? "Direct is available but has no grant for this run. For host work, ask the user to choose Direct and a duration in the web composer, then continue from that browser session."
+                : "The Direct bridge is offline. For host work, ask the user to start the bridge and grant Direct time in the web composer, then message you to continue.";
+        const system =
+          "Your agent name is " +
+          JSON.stringify(agentName) +
+          ".\n" +
+          (personal ? kickVoice + "\n" : "Be conversational and direct.\n") +
+          chatMessageProtocol +
+          "\n" +
+          instructions +
+          (personal ? "\n" + kickMessagingExample : "") +
+          "\n" +
+          (virtual.toolsAvailable
+            ? "Virtual is enabled for this run."
+            : "The Virtual desktop is disconnected. For isolated computer work, ask the user to start the Virtual service and message you to continue.") +
+          "\n" +
+          directAccess +
+          "\nSaved preferences: " +
+          JSON.stringify(memories) +
+          ("delegate_tasks" in tools
+            ? "\nYou coordinate this project. Delegate suitable work, then give the requester a consolidated result that identifies completed work, any artifact paths, and outstanding blockers."
+            : "") +
+          (run.origin === "agent"
+            ? "\nThis run answers another project agent. Put any clarification in your reply."
+            : "") +
+          (skill ? "\nSelected skill: " + JSON.stringify({ name: skill.name, markdown: skill.markdown }) : "");
         if (skill && lastSkillRevision !== skill.id + ":" + skill.revision) {
           lastSkillRevision = skill.id + ":" + skill.revision;
           db.event(run.conversation_id, run.id, "skill.used", { skillId: skill.id, revision: skill.revision });
@@ -143,13 +161,18 @@ export class Runner {
         let answer: ModelStep;
         try {
           answer = await model({
-            system, messages: context, tools, signal,
-            onTextDelta: draft ? (delta) => {
-              if (preview.length < 4000 && !hasGuidance(db, run)) {
-                preview = (preview + delta).slice(0, 4000);
-                draft(preview);
-              }
-            } : undefined,
+            system,
+            messages: context,
+            tools,
+            signal,
+            onTextDelta: draft
+              ? (delta) => {
+                  if (preview.length < 4000 && !hasGuidance(db, run)) {
+                    preview = (preview + delta).slice(0, 4000);
+                    draft(preview);
+                  }
+                }
+              : undefined,
           });
         } finally {
           draft?.("");
@@ -178,22 +201,37 @@ export class Runner {
             if (call.toolName === "ask_agent" || call.toolName === "delegate_tasks") this.consulting.add(run.id);
             try {
               const output = await executeTool({
-                db, run, virtual, signal, publish, name: call.toolName, id: call.toolCallId, input: call.input,
+                db,
+                run,
+                virtual,
+                signal,
+                publish,
+                name: call.toolName,
+                id: call.toolCallId,
+                input: call.input,
               });
               result = output.value;
               waiting = output.waiting;
               for (const reply of output.delegatedResults ?? []) delegated.set(reply.exchangeId, reply);
             } catch (error) {
               signal.throwIfAborted();
-              result = { error: error instanceof HttpError ? error.message
-                : error instanceof ZodError ? "Invalid tool arguments" : "Tool unavailable" };
+              result = {
+                error:
+                  error instanceof HttpError
+                    ? error.message
+                    : error instanceof ZodError
+                      ? "Invalid tool arguments"
+                      : "Tool unavailable",
+              };
             } finally {
               this.consulting.delete(run.id);
             }
             db.event(run.conversation_id, run.id, "tool.finished", { name: call.toolName, callId: call.toolCallId });
           }
           outputs.push({
-            type: "tool-result", toolCallId: call.toolCallId, toolName: call.toolName,
+            type: "tool-result",
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
             output: { type: "text", value: JSON.stringify(result) },
           });
         }
@@ -202,10 +240,14 @@ export class Runner {
       throw new HttpError(409, "This run reached its tool-step limit");
     } catch (error) {
       if (!signal.aborted) publishDelegationReplies();
-      const message = error instanceof HttpError ? error.message : "The model request failed. Check the provider settings.";
-      db.transaction(() => setRunState(db, run, signal.aborted ? "stopped" : "failed", signal.aborted ? null : message));
+      const message =
+        error instanceof HttpError ? error.message : "The model request failed. Check the provider settings.";
+      db.transaction(() =>
+        setRunState(db, run, signal.aborted ? "stopped" : "failed", signal.aborted ? null : message),
+      );
     } finally {
-      if (virtual.toolsAvailable) void virtual.request("/session/close", AbortSignal.timeout(3000), { runId: run.id }).catch(() => {});
+      if (virtual.toolsAvailable)
+        void virtual.request("/session/close", AbortSignal.timeout(3000), { runId: run.id }).catch(() => {});
     }
   }
 }

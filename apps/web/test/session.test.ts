@@ -18,9 +18,15 @@ test("browser sign-in verifies a file-backed salted hash and creates a same-orig
   const hash = await hashPassword(password);
   assert.notEqual(await hashPassword(password), hash);
   writeFileSync(file, hash + "\n");
-  const settings = { KICK_API_TOKEN: apiToken, KICK_API_TOKEN_FILE: undefined,
-    KICK_BROWSER_TOKEN: browserToken, KICK_BROWSER_TOKEN_FILE: undefined,
-    KICK_WEB_PASSWORD: "unusable-env-fallback-password", KICK_WEB_PASSWORD_HASH_FILE: file, KICK_WEB_ORIGIN: undefined };
+  const settings = {
+    KICK_API_TOKEN: apiToken,
+    KICK_API_TOKEN_FILE: undefined,
+    KICK_BROWSER_TOKEN: browserToken,
+    KICK_BROWSER_TOKEN_FILE: undefined,
+    KICK_WEB_PASSWORD: "unusable-env-fallback-password",
+    KICK_WEB_PASSWORD_HASH_FILE: file,
+    KICK_WEB_ORIGIN: undefined,
+  };
   const before = Object.fromEntries(Object.keys(settings).map((name) => [name, process.env[name]]));
   function apply(values: Record<string, string | undefined>) {
     for (const [name, value] of Object.entries(values)) {
@@ -35,11 +41,13 @@ test("browser sign-in verifies a file-backed salted hash and creates a same-orig
   });
 
   function login(supplied: string, from = origin, to = origin) {
-    return session.POST(new Request(to + "/api/session", {
-      method: "POST",
-      headers: { origin: from, "content-type": "application/json" },
-      body: JSON.stringify({ password: supplied }),
-    }));
+    return session.POST(
+      new Request(to + "/api/session", {
+        method: "POST",
+        headers: { origin: from, "content-type": "application/json" },
+        body: JSON.stringify({ password: supplied }),
+      }),
+    );
   }
   function route(path: string[], init: RequestInit = {}) {
     const handler = init.method === "POST" ? proxy.POST : proxy.GET;
@@ -83,9 +91,17 @@ test("browser sign-in verifies a file-backed salted hash and creates a same-orig
   assert.equal(stream.headers.get("x-accel-buffering"), "no");
   assert.equal(stream.headers.get("x-content-type-options"), "nosniff");
   assert.equal(await stream.text(), "event: message.created\n\n");
-  assert.equal((await route(["personal"], { headers: {
-    authorization: "Bearer " + apiToken, "x-kick-browser-session": "untrusted",
-  } })).status, 200);
+  assert.equal(
+    (
+      await route(["personal"], {
+        headers: {
+          authorization: "Bearer " + apiToken,
+          "x-kick-browser-session": "untrusted",
+        },
+      })
+    ).status,
+    200,
+  );
   assert.equal(upstream.mock.callCount(), 2);
   const browserHeaders = new Headers(upstream.mock.calls[0].arguments[1]?.headers);
   assert.equal(browserHeaders.get("authorization"), "Bearer " + browserToken);
@@ -96,9 +112,12 @@ test("browser sign-in verifies a file-backed salted hash and creates a same-orig
   assert.equal(apiHeaders.get("x-kick-browser-session"), null);
   await route(["personal", "direct"], { method: "POST", headers: { cookie, origin } });
 
-  const signedOut = await session.DELETE(new Request(origin + "/api/session", {
-    method: "DELETE", headers: { origin, cookie },
-  }));
+  const signedOut = await session.DELETE(
+    new Request(origin + "/api/session", {
+      method: "DELETE",
+      headers: { origin, cookie },
+    }),
+  );
   assert.match(signedOut.headers.get("set-cookie")!, /kick_session=;.*Max-Age=0/);
   const [logoutUrl, logoutInit] = upstream.mock.calls.at(-1)!.arguments;
   assert.equal((logoutUrl as URL).pathname, "/browser-session");

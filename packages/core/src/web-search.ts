@@ -10,7 +10,13 @@ const maxResults = 10;
 export const webSearchInput = z.object({
   query: z.string().trim().min(1).max(300).describe("A concise public search query."),
   count: z.number().int().min(1).max(maxResults).default(5).describe("How many results to return."),
-  region: z.string().trim().toLowerCase().regex(/^[a-z]{2}-[a-z]{2}$/).optional().describe("Optional DuckDuckGo region such as us-en."),
+  region: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z]{2}-[a-z]{2}$/)
+    .optional()
+    .describe("Optional DuckDuckGo region such as us-en."),
 });
 
 type SearchResult = { title: string; url: string; snippet: string };

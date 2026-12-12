@@ -77,19 +77,28 @@ export function passkeyIds(account: string) {
 }
 
 export function passkeyCredential(account: string, id: string) {
-  return withPasskeys((db) => db.prepare(
-    "SELECT id, public_key AS publicKey, counter FROM passkeys WHERE account = ? AND id = ?",
-  ).get(account, id) as WebAuthnCredential | undefined);
+  return withPasskeys(
+    (db) =>
+      db
+        .prepare("SELECT id, public_key AS publicKey, counter FROM passkeys WHERE account = ? AND id = ?")
+        .get(account, id) as WebAuthnCredential | undefined,
+  );
 }
 
 export function savePasskey(account: string, credential: WebAuthnCredential) {
-  return withPasskeys((db) => db.prepare(
-    "INSERT OR IGNORE INTO passkeys (account, id, public_key, counter) VALUES (?, ?, ?, ?)",
-  ).run(account, credential.id, credential.publicKey, credential.counter).changes === 1);
+  return withPasskeys(
+    (db) =>
+      db
+        .prepare("INSERT OR IGNORE INTO passkeys (account, id, public_key, counter) VALUES (?, ?, ?, ?)")
+        .run(account, credential.id, credential.publicKey, credential.counter).changes === 1,
+  );
 }
 
 export function advancePasskey(account: string, credential: WebAuthnCredential, counter: number) {
-  return withPasskeys((db) => db.prepare(
-    "UPDATE passkeys SET counter = ? WHERE account = ? AND id = ? AND counter = ?",
-  ).run(counter, account, credential.id, credential.counter).changes === 1);
+  return withPasskeys(
+    (db) =>
+      db
+        .prepare("UPDATE passkeys SET counter = ? WHERE account = ? AND id = ? AND counter = ?")
+        .run(counter, account, credential.id, credential.counter).changes === 1,
+  );
 }

@@ -26,7 +26,7 @@ export function telegramApi(token: string): TelegramApi {
           redirect: "error",
           signal: AbortSignal.timeout(timeout),
         });
-        const result = await reply.json() as {
+        const result = (await reply.json()) as {
           ok: boolean;
           result: T;
           error_code?: number;
@@ -34,8 +34,12 @@ export function telegramApi(token: string): TelegramApi {
           parameters?: { retry_after?: number };
         };
         if (result.ok) return result.result;
-        throw new TelegramError(method, result.error_code ?? reply.status, result.parameters?.retry_after,
-          Boolean(result.description?.includes("message is not modified")));
+        throw new TelegramError(
+          method,
+          result.error_code ?? reply.status,
+          result.parameters?.retry_after,
+          Boolean(result.description?.includes("message is not modified")),
+        );
       } catch (error) {
         if (error instanceof TelegramError) throw error;
         throw new TelegramError(method, 0);

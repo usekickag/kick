@@ -16,7 +16,10 @@ export type DirectStatus = {
 };
 
 export class KickRequestError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -24,7 +27,7 @@ export class KickRequestError extends Error {
 export async function kickRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch("/api/kick" + path, { ...init, cache: "no-store" });
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: string } | null;
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
     throw new KickRequestError(response.status, body?.error ?? `HTTP ${response.status} ${response.statusText}`);
   }
   return response.json() as Promise<T>;

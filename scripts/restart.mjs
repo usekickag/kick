@@ -68,8 +68,11 @@ async function startNativeWeb(port, address) {
   }
   if (pid && alive(pid)) {
     if (!ownsPort(pid, port)) throw new Error(`The saved preview process does not own port ${port}.`);
-    const executable = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-      `(Get-Process -Id ${pid} -ErrorAction Stop).Path`], { encoding: "utf8" }).trim();
+    const executable = execFileSync(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction Stop).Path`],
+      { encoding: "utf8" },
+    ).trim();
     if (executable.toLowerCase() !== process.execPath.toLowerCase()) {
       throw new Error("The saved preview process is running a different executable.");
     }
@@ -85,17 +88,26 @@ async function startNativeWeb(port, address) {
   });
   try {
     const child = spawn(process.execPath, [preview], {
-      cwd: root, detached: true, windowsHide: true, stdio: ["ignore", log.fd, errors.fd],
+      cwd: root,
+      detached: true,
+      windowsHide: true,
+      stdio: ["ignore", log.fd, errors.fd],
     });
     await once(child, "spawn");
     try {
-      await until(async () => {
-        if (child.exitCode !== null || child.signalCode !== null) {
-          throw new Error("The preview exited during startup. Check .kick/ui-preview.stderr.log.");
-        }
-        const response = await fetch(`${address}/api/session`, { signal: AbortSignal.timeout(1_000) }).catch(() => undefined);
-        return response?.ok && (await response.json()).authenticated === false && ownsPort(child.pid, port);
-      }, 15_000, "The preview did not become ready. Check .kick/ui-preview.stderr.log.");
+      await until(
+        async () => {
+          if (child.exitCode !== null || child.signalCode !== null) {
+            throw new Error("The preview exited during startup. Check .kick/ui-preview.stderr.log.");
+          }
+          const response = await fetch(`${address}/api/session`, { signal: AbortSignal.timeout(1_000) }).catch(
+            () => undefined,
+          );
+          return response?.ok && (await response.json()).authenticated === false && ownsPort(child.pid, port);
+        },
+        15_000,
+        "The preview did not become ready. Check .kick/ui-preview.stderr.log.",
+      );
       await until(() => httpReady(`${address}/api/kick/health`), 5_000, "The Kick worker did not become ready.");
       await writeFile(pidFile, `${child.pid}\n`);
     } catch (error) {

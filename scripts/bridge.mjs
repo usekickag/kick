@@ -19,10 +19,15 @@ const env = { ...process.env, KICK_BRIDGE_TOKEN: token };
 if (url) env.KICK_BRIDGE_URL = url;
 const manifest = fileURLToPath(new URL("../bridge/Cargo.toml", import.meta.url));
 const bridge = spawn("cargo", ["run", "--locked", "--manifest-path", manifest], {
-  env, stdio: "inherit",
+  env,
+  stdio: "inherit",
 });
 bridge.on("error", (error) => {
-  console.error(error.code === "ENOENT" ? "Install Rust and add cargo to your PATH." : "Could not start the Direct bridge.");
+  console.error(
+    error.code === "ENOENT" ? "Install Rust and add cargo to your PATH." : "Could not start the Direct bridge.",
+  );
   process.exitCode = 1;
 });
-bridge.on("exit", (code) => { process.exitCode = code ?? 1; });
+bridge.on("exit", (code) => {
+  process.exitCode = code ?? 1;
+});

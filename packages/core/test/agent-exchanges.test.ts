@@ -17,7 +17,11 @@ test("project peers exchange a reply without sharing their chat history or memor
   const reviewer = createTeamAgent(db, "Reviewer", project.id);
   saveMemory(db, "Research's private preference", { agentId: lead.id });
   saveMemory(db, "Reviewer's private preference", { agentId: reviewer.id });
-  const sender = submit(db, lead.chat_id, { id: "request", text: "Ask the Reviewer to check the figure.", mode: "steer" });
+  const sender = submit(db, lead.chat_id, {
+    id: "request",
+    text: "Ask the Reviewer to check the figure.",
+    mode: "steer",
+  });
   const calls: Parameters<ModelDriver>[0][] = [];
   const model: ModelDriver = async (input) => {
     calls.push(input);
@@ -27,13 +31,18 @@ test("project peers exchange a reply without sharing their chat history or memor
     if (input.messages.some((item) => item.role === "tool")) {
       return { text: "The Reviewer confirmed the figure.", calls: [], messages: [] };
     }
-    const call = { toolCallId: "consult", toolName: "ask_agent",
-      input: { agentId: reviewer.id, question: "Please check the figure." } };
+    const call = {
+      toolCallId: "consult",
+      toolName: "ask_agent",
+      input: { agentId: reviewer.id, question: "Please check the figure." },
+    };
     return { text: "", calls: [call], messages: [{ role: "assistant", content: [{ ...call, type: "tool-call" }] }] };
   };
-  const virtual = new class extends VirtualClient {
-    override async request() { return Response.json({ ok: true }); }
-  }("http://unused", "");
+  const virtual = new (class extends VirtualClient {
+    override async request() {
+      return Response.json({ ok: true });
+    }
+  })("http://unused", "");
   const runner = new Runner(db, model, virtual);
   for (let attempt = 0; attempt < 100; attempt++) {
     runner.tick();
@@ -81,77 +90,109 @@ test("agent exchanges reject other projects, deduplicate calls, and break wait c
   const firstRun = claimRun(db)!;
   submit(db, second.chat_id, { id: "second-run", text: "Second task", mode: "steer" });
   const secondRun = claimRun(db)!;
-  assert.throws(() => startExchange(db, firstRun, "cross", third.id, "Tell me about the other project"), /same project/);
+  assert.throws(
+    () => startExchange(db, firstRun, "cross", third.id, "Tell me about the other project"),
+    /same project/,
+  );
   const exchange = startExchange(db, firstRun, "call", second.id, "Check the plan");
   const duplicate = startExchange(db, firstRun, "call", second.id, "Check the plan");
   assert.equal(exchange.recipient_run_id, duplicate.recipient_run_id);
-  assert.throws(() => startExchange(db, secondRun, "cycle", first.id, "Wait for my own dependency"), /wait on each other/);
+  assert.throws(
+    () => startExchange(db, secondRun, "cycle", first.id, "Wait for my own dependency"),
+    /wait on each other/,
+  );
   setRunState(db, firstRun, "stopped");
   settleAgentExchanges(db);
   assert.equal(db.get<{ status: string }>("SELECT status FROM agent_exchanges")?.status, "canceled");
-  assert.equal(db.get<{ status: string }>("SELECT status FROM runs WHERE id = ?", exchange.recipient_run_id)?.status, "stopped");
+  assert.equal(
+    db.get<{ status: string }>("SELECT status FROM runs WHERE id = ?", exchange.recipient_run_id)?.status,
+    "stopped",
+  );
   db.raw.close();
 });
 
-for (const synthesize of [true, false]) test(synthesize
-  ? "the assigned orchestrator delegates parallel tasks and summarizes the returned results"
-  : "the orchestrator returns agent replies when the summary model fails", async () => {
-  const db = new Db(":memory:");
-  const project = createProject(db, "Launch");
-  const lead = createTeamAgent(db, "Coordinator", project.id);
-  const researcher = createTeamAgent(db, "Researcher", project.id);
-  const reviewer = createTeamAgent(db, "Reviewer", project.id);
-  setOrchestrator(db, project.id, lead.id);
-  submit(db, lead.chat_id, { id: "launch-task", text: "Check the launch plan with the team.", mode: "steer" });
-  let runningPeers = 0;
-  let peakPeers = 0;
-  const model: ModelDriver = async ({ system, messages, tools, signal }) => {
-    if (system.includes('"Coordinator"')) {
-      assert.equal("delegate_tasks" in tools, true);
-      if (messages.some((item) => item.role === "tool")) {
-        const results = JSON.stringify(messages.at(-1));
-        assert.match(results, /Sources checked/);
-        assert.match(results, /Risks reviewed/);
-        if (!synthesize) throw new Error("Summary service unavailable");
-        return { text: "Research checked the sources, and Review assessed the risks.", calls: [], messages: [] };
-      }
-      const call = {
-        toolCallId: "delegate-launch", toolName: "delegate_tasks",
-        input: { assignments: [
-          { agentId: researcher.id, task: "Check the sources." },
-          { agentId: reviewer.id, task: "Review the risks." },
-        ] },
+for (const synthesize of [true, false])
+  test(
+    synthesize
+      ? "the assigned orchestrator delegates parallel tasks and summarizes the returned results"
+      : "the orchestrator returns agent replies when the summary model fails",
+    async () => {
+      const db = new Db(":memory:");
+      const project = createProject(db, "Launch");
+      const lead = createTeamAgent(db, "Coordinator", project.id);
+      const researcher = createTeamAgent(db, "Researcher", project.id);
+      const reviewer = createTeamAgent(db, "Reviewer", project.id);
+      setOrchestrator(db, project.id, lead.id);
+      submit(db, lead.chat_id, { id: "launch-task", text: "Check the launch plan with the team.", mode: "steer" });
+      let runningPeers = 0;
+      let peakPeers = 0;
+      const model: ModelDriver = async ({ system, messages, tools, signal }) => {
+        if (system.includes('"Coordinator"')) {
+          assert.equal("delegate_tasks" in tools, true);
+          if (messages.some((item) => item.role === "tool")) {
+            const results = JSON.stringify(messages.at(-1));
+            assert.match(results, /Sources checked/);
+            assert.match(results, /Risks reviewed/);
+            if (!synthesize) throw new Error("Summary service unavailable");
+            return { text: "Research checked the sources, and Review assessed the risks.", calls: [], messages: [] };
+          }
+          const call = {
+            toolCallId: "delegate-launch",
+            toolName: "delegate_tasks",
+            input: {
+              assignments: [
+                { agentId: researcher.id, task: "Check the sources." },
+                { agentId: reviewer.id, task: "Review the risks." },
+              ],
+            },
+          };
+          return {
+            text: "",
+            calls: [call],
+            messages: [{ role: "assistant", content: [{ ...call, type: "tool-call" }] }],
+          };
+        }
+
+        assert.equal("delegate_tasks" in tools, false);
+        assert.match(JSON.stringify(messages), /Delegated task from the project orchestrator/);
+        runningPeers++;
+        peakPeers = Math.max(peakPeers, runningPeers);
+        try {
+          await sleep(50, undefined, { signal });
+        } finally {
+          runningPeers--;
+        }
+        return {
+          text: system.includes('"Researcher"') ? "Sources checked." : "Risks reviewed.",
+          calls: [],
+          messages: [],
+        };
       };
-      return { text: "", calls: [call], messages: [{ role: "assistant", content: [{ ...call, type: "tool-call" }] }] };
-    }
-
-    assert.equal("delegate_tasks" in tools, false);
-    assert.match(JSON.stringify(messages), /Delegated task from the project orchestrator/);
-    runningPeers++;
-    peakPeers = Math.max(peakPeers, runningPeers);
-    try { await sleep(50, undefined, { signal }); }
-    finally { runningPeers--; }
-    return { text: system.includes('"Researcher"') ? "Sources checked." : "Risks reviewed.", calls: [], messages: [] };
-  };
-  const virtual = new class extends VirtualClient {
-    override async request() { return Response.json({ ok: true }); }
-  }("http://unused", "");
-  const runner = new Runner(db, model, virtual);
-  for (let attempt = 0; attempt < 120; attempt++) {
-    runner.tick();
-    if (runner.active.size === 0) break;
-    await sleep(20);
-  }
-  assert.equal(runner.active.size, 0);
-  assert.equal(peakPeers, 2);
-  assert.equal(db.all("SELECT id FROM agent_exchanges WHERE status = 'replied'").length, 2);
-  const chat = snapshot(db, lead.chat_id).messages as { text: string }[];
-  assert.equal(chat.at(-1)?.text, synthesize
-    ? "Research checked the sources, and Review assessed the risks."
-    : "Project replies\n\nResearcher\nSources checked.\n\nReviewer\nRisks reviewed.");
-  assert.equal(db.all("SELECT id FROM conversations").length, 4);
-  db.raw.close();
-});
+      const virtual = new (class extends VirtualClient {
+        override async request() {
+          return Response.json({ ok: true });
+        }
+      })("http://unused", "");
+      const runner = new Runner(db, model, virtual);
+      for (let attempt = 0; attempt < 120; attempt++) {
+        runner.tick();
+        if (runner.active.size === 0) break;
+        await sleep(20);
+      }
+      assert.equal(runner.active.size, 0);
+      assert.equal(peakPeers, 2);
+      assert.equal(db.all("SELECT id FROM agent_exchanges WHERE status = 'replied'").length, 2);
+      const chat = snapshot(db, lead.chat_id).messages as { text: string }[];
+      assert.equal(
+        chat.at(-1)?.text,
+        synthesize
+          ? "Research checked the sources, and Review assessed the risks."
+          : "Project replies\n\nResearcher\nSources checked.\n\nReviewer\nRisks reviewed.",
+      );
+      assert.equal(db.all("SELECT id FROM conversations").length, 4);
+      db.raw.close();
+    },
+  );
 
 test("delegation checks the active assignment and rejects a mixed-project batch atomically", () => {
   const db = new Db(":memory:");
@@ -166,9 +207,11 @@ test("delegation checks the active assignment and rejects a mixed-project batch 
   assert.throws(() => setOrchestrator(db, project.id, outsider.id), /agent in this project/);
   assert.throws(() => startDelegation(db, run, "batch", assignment), /assigned project orchestrator/);
   setOrchestrator(db, project.id, lead.id);
-  assert.throws(() => startDelegation(db, run, "batch", [
-    ...assignment, { agentId: outsider.id, task: "Read a different project." },
-  ]), /same project/);
+  assert.throws(
+    () =>
+      startDelegation(db, run, "batch", [...assignment, { agentId: outsider.id, task: "Read a different project." }]),
+    /same project/,
+  );
   assert.equal(db.all("SELECT * FROM agent_exchanges").length, 0);
   assert.equal(db.all("SELECT * FROM runs").length, 1);
   const first = startDelegation(db, run, "valid", assignment);

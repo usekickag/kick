@@ -36,27 +36,33 @@ export function ComputerMode({ chatId, controlsVisible }: { chatId: string; cont
   const remaining = Math.ceil(remainingExact);
   const active = remaining > 0;
   const finishing = (status?.finishing.length ?? 0) > 0;
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    if (changing.current) return;
-    const requestedRevision = revision.current;
-    try {
-      const current = await kickRequest<DirectStatus>(`/conversations/${chatId}/direct`, { signal });
-      if (!signal?.aborted && requestedRevision === revision.current) {
-        setStatus(current);
-        setNow(Date.now());
+  const refresh = useCallback(
+    async (signal?: AbortSignal) => {
+      if (changing.current) return;
+      const requestedRevision = revision.current;
+      try {
+        const current = await kickRequest<DirectStatus>(`/conversations/${chatId}/direct`, { signal });
+        if (!signal?.aborted && requestedRevision === revision.current) {
+          setStatus(current);
+          setNow(Date.now());
+        }
+      } catch (issue) {
+        if (!signal?.aborted && requestedRevision === revision.current) {
+          setError(issue instanceof Error ? issue.message : "Couldn’t check Direct.");
+        }
       }
-    } catch (issue) {
-      if (!signal?.aborted && requestedRevision === revision.current) {
-        setError(issue instanceof Error ? issue.message : "Couldn’t check Direct.");
-      }
-    }
-  }, [chatId]);
+    },
+    [chatId],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
     void refresh(controller.signal);
     const interval = open || active || finishing ? setInterval(() => void refresh(controller.signal), 4000) : undefined;
-    return () => { controller.abort(); clearInterval(interval); };
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
   }, [active, finishing, open, refresh]);
 
   useEffect(() => {
@@ -108,10 +114,11 @@ export function ComputerMode({ chatId, controlsVisible }: { chatId: string; cont
     try {
       if (duration === 0) {
         if (lease?.active) await kickRequest(`/direct/${lease.id}`, { method: "DELETE" });
-        setStatus((previous) => previous ? { ...previous, grant: null } : previous);
+        setStatus((previous) => (previous ? { ...previous, grant: null } : previous));
       } else {
         const grant = await kickRequest<{ id: string; expires_at: number }>(
-          `/conversations/${chatId}/direct`, postJson({ seconds: duration }),
+          `/conversations/${chatId}/direct`,
+          postJson({ seconds: duration }),
         );
         setNow(Date.now());
         setStatus((previous) => ({
@@ -136,13 +143,24 @@ export function ComputerMode({ chatId, controlsVisible }: { chatId: string; cont
     const current = preview ?? remaining;
     const step = event.shiftKey ? 1 : 15;
     switch (event.key) {
-      case "Home": setPreview(0); break;
-      case "End": setPreview(directMarks[3]); break;
-      case "PageUp": setPreview(directMarks.find((mark) => mark > current) ?? directMarks[3]); break;
-      case "PageDown": setPreview(directMarks.findLast((mark) => mark < current) ?? 0); break;
+      case "Home":
+        setPreview(0);
+        break;
+      case "End":
+        setPreview(directMarks[3]);
+        break;
+      case "PageUp":
+        setPreview(directMarks.find((mark) => mark > current) ?? directMarks[3]);
+        break;
+      case "PageDown":
+        setPreview(directMarks.findLast((mark) => mark < current) ?? 0);
+        break;
       case "ArrowLeft":
-      case "ArrowDown": setPreview(Math.max(0, current - step)); break;
-      default: setPreview(Math.min(directMarks[3], current + step));
+      case "ArrowDown":
+        setPreview(Math.max(0, current - step));
+        break;
+      default:
+        setPreview(Math.min(directMarks[3], current + step));
     }
   }
 
@@ -153,51 +171,100 @@ export function ComputerMode({ chatId, controlsVisible }: { chatId: string; cont
   return (
     <div ref={picker} className={styles.mode}>
       <Rounded>
-        <button ref={trigger} type="button" className={styles.control} data-direct={active || undefined} disabled={busy}
-          aria-expanded={open} aria-controls="kick-computer-mode"
+        <button
+          ref={trigger}
+          type="button"
+          className={styles.control}
+          data-direct={active || undefined}
+          disabled={busy}
+          aria-expanded={open}
+          aria-controls="kick-computer-mode"
           onClick={() => {
             setPreview(null);
             setError("");
             setOpen(!open);
-          }}>
+          }}
+        >
           <KickIcon name="computer" />
           <Scritto value={mode} respectMotionPreference />
-          {active && <> · <Scritto value={timeText(remaining)} trend={-1} respectMotionPreference /></>}
+          {active && (
+            <>
+              {" "}
+              · <Scritto value={timeText(remaining)} trend={-1} respectMotionPreference />
+            </>
+          )}
         </button>
       </Rounded>
-      <Popover as="section" open={open} id="kick-computer-mode" aria-label="Computer mode"
+      <Popover
+        as="section"
+        open={open}
+        id="kick-computer-mode"
+        aria-label="Computer mode"
         onKeyDown={(event) => {
-          if (event.key === "Escape") { event.preventDefault(); closePicker(); }
-        }}>
+          if (event.key === "Escape") {
+            event.preventDefault();
+            closePicker();
+          }
+        }}
+      >
         <div>
           <Scritto value={pickerMode} respectMotionPreference />
-          {duration > 0 && <span className={styles.muted}>
-            {" · "}<Scritto value={timeText(duration)} trend={preview === null ? -1 : undefined} respectMotionPreference />
-          </span>}
+          {duration > 0 && (
+            <span className={styles.muted}>
+              {" · "}
+              <Scritto value={timeText(duration)} trend={preview === null ? -1 : undefined} respectMotionPreference />
+            </span>
+          )}
         </div>
-        <div className={styles.slider} data-adjusting={preview !== null || undefined}
+        <div
+          className={styles.slider}
+          data-adjusting={preview !== null || undefined}
           data-dragging={drag.current !== null || undefined}
-          style={{ "--position": position / sliderMax } as CSSProperties}>
+          style={{ "--position": position / sliderMax } as CSSProperties}
+        >
           <div className={styles.track} aria-hidden="true">
-            <Rounded radius={23}><div className={styles.rail} /></Rounded>
-            {position > 0 && <Rounded radius={23}><div className={styles.fill} /></Rounded>}
+            <Rounded radius={23}>
+              <div className={styles.rail} />
+            </Rounded>
+            {position > 0 && (
+              <Rounded radius={23}>
+                <div className={styles.fill} />
+              </Rounded>
+            )}
             <div className={styles.markers}>
-              {directMarks.map((value) => <Rounded key={value} radius={4}><span /></Rounded>)}
+              {directMarks.map((value) => (
+                <Rounded key={value} radius={4}>
+                  <span />
+                </Rounded>
+              ))}
             </div>
           </div>
           <Rounded>
             <div className={styles.thumb} aria-hidden="true">
               <Rounded>
-                <div className={styles.thumbFace}><Rounded radius={4}><span /></Rounded></div>
+                <div className={styles.thumbFace}>
+                  <Rounded radius={4}>
+                    <span />
+                  </Rounded>
+                </div>
               </Rounded>
             </div>
           </Rounded>
-          <input ref={slider} type="range" min={0} max={sliderMax} step={1}
+          <input
+            ref={slider}
+            type="range"
+            min={0}
+            max={sliderMax}
+            step={1}
             value={Math.round(drag.current?.position ?? position)}
             aria-label="Computer access duration"
-            aria-valuetext={duration ? `Direct · ${timeText(duration)}` : "Virtual"} aria-disabled={busy}
+            aria-valuetext={duration ? `Direct · ${timeText(duration)}` : "Virtual"}
+            aria-disabled={busy}
             onPointerDown={(event) => {
-              if (changing.current) { event.preventDefault(); return; }
+              if (changing.current) {
+                event.preventDefault();
+                return;
+              }
               drag.current = { position: event.currentTarget.valueAsNumber, changed: false };
               setPreview(remaining);
               event.currentTarget.setPointerCapture(event.pointerId);
@@ -219,17 +286,27 @@ export function ComputerMode({ chatId, controlsVisible }: { chatId: string; cont
               if (adjustment?.changed) void commit(sliderDuration(adjustment.position));
               else setPreview(null);
             }}
-            onPointerCancel={() => { drag.current = null; setPreview(null); }}
+            onPointerCancel={() => {
+              drag.current = null;
+              setPreview(null);
+            }}
             onKeyDown={sliderKeyDown}
             onKeyUp={(event) => {
               if (sliderKeys.includes(event.key) && preview !== null && !drag.current) void commit(preview);
-            }} />
+            }}
+          />
         </div>
-        {(error || status?.online === false) && <div role="status" className={styles.pickerNotice}>
-          {error || "The Direct bridge is offline"}
-        </div>}
+        {(error || status?.online === false) && (
+          <div role="status" className={styles.pickerNotice}>
+            {error || "The Direct bridge is offline"}
+          </div>
+        )}
       </Popover>
-      {!active && finishing && <span className={styles.finishing} role="status">Direct command finishing</span>}
+      {!active && finishing && (
+        <span className={styles.finishing} role="status">
+          Direct command finishing
+        </span>
+      )}
     </div>
   );
 }

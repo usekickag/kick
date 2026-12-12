@@ -6,7 +6,10 @@
   padding: 20px 16px;
   background: linear-gradient(180deg, #4d00ff05, #ffffff00 12.6%), #fafafa;
   color: #000;
-  font: 500 15px / 19px "Funnel Sans Variable", system-ui, sans-serif;
+  font:
+    500 15px / 19px "Funnel Sans Variable",
+    system-ui,
+    sans-serif;
 }
 
 .content {
@@ -18,7 +21,8 @@
   overflow-wrap: anywhere;
 }
 
-.content h1, .content p {
+.content h1,
+.content p {
   margin: 0;
 }
 
@@ -40,11 +44,13 @@
   min-width: 0;
 }
 
-.input::placeholder, .divider {
+.input::placeholder,
+.divider {
   color: rgb(0 0 0 / 25%);
 }
 
-.input::placeholder, .wrongPassword {
+.input::placeholder,
+.wrongPassword {
   transition: opacity 160ms ease-out;
 }
 
@@ -79,11 +85,22 @@
 }
 
 @keyframes shakePasswordField {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-7px); }
-  40% { transform: translateX(6px); }
-  60% { transform: translateX(-4px); }
-  80% { transform: translateX(2px); }
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-7px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
 }
 
 .screenReaderOnly {
@@ -108,7 +125,8 @@
     animation: none;
   }
 
-  .input::placeholder, .wrongPassword {
+  .input::placeholder,
+  .wrongPassword {
     transition: none;
   }
 }
