@@ -1,0 +1,112 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { Rounded } from "@kick/ui";
+import styles from "./attachment-stack.module.css";
+
+export const isPhoto = (name: string) => /\.(avif|gif|jpe?g|png|webp)$/i.test(name);
+export const artifactRoute = "/api/kick/artifacts?";
+export const artifactHref = (path: string) => artifactRoute + new URLSearchParams({ path });
+
+type Props =
+  | { side: "composer"; files: File[]; remove: (file: File) => void; children: ReactNode }
+  | { side: "agent" | "user"; files: string[]; enter: boolean };
+
+function Cross({ size }: { size: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 12 12" fill="none">
+    <path d="M3 3L9 9M9 3L3 9" stroke="currentColor" strokeLinecap="round" />
+  </svg>;
+}
+
+function Thumbnail({ file, name }: { file: File | string; name: string }) {
+  const [failed, setFailed] = useState(false);
+  const image = isPhoto(name);
+  const [preview, setPreview] = useState<string>();
+  useEffect(() => {
+    if (!image || typeof file === "string") return;
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file, image]);
+  const src = typeof file === "string" ? artifactHref(file) : preview;
+  return <Rounded radius={9}>
+    <span className={styles.photo} title={name}>
+      {image && !failed ? <img src={src} onError={() => setFailed(true)} alt={name} loading={typeof file === "string" ? "lazy" : "eager"} draggable={false} />
+        : <span aria-hidden="true" className={styles.document}>T</span>}
+    </span>
+  </Rounded>;
+}
+
+// Left to right in the open row. The same layers rotate around their centers in the stack.
+const positions = [
+  { x: 1.62, angle: 4 },
+  { x: 7.62, angle: -10 },
+  { x: 15.8, angle: 9 },
+];
+
+export function AttachmentStack(props: Props) {
+  const { files, side } = props;
+  const draft = side === "composer";
+  const [expanded, setExpanded] = useState(false);
+  const stack = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const count = files.length;
+  const open = expanded && count > 0;
+
+  useEffect(() => {
+    if (!count) setExpanded(false);
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (!draft && !stack.current?.contains(event.target as Node)) setExpanded(false);
+    }
+    function onEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (stack.current?.contains(document.activeElement)) toggle.current?.focus({ preventScroll: true });
+      setExpanded(false);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [open, count, draft]);
+
+  const copies = new Map<string, number>();
+  return <div ref={stack} className={draft ? styles.draft : styles.sent}
+    data-open={open || undefined} data-enter={(!draft && props.enter) || undefined}
+    style={{ "--count": count, "--stack-width": count === 1 ? "48px" : "67.26px" } as CSSProperties}>
+    {draft && props.children}
+    {count > 0 && <>
+      <button ref={toggle} type="button" className={styles.toggle}
+        aria-label={open ? "Collapse attachments" : `Expand ${count} ${count === 1 ? "attachment" : "attachments"}`}
+        aria-expanded={open} onClick={() => setExpanded(!open)}>
+        {draft && <Rounded radius={3}><span className={styles.close}><Cross size={13} /></span></Rounded>}
+      </button>
+      <div className={styles.strip} inert={!open}>
+        {files.map((file, index) => {
+          const name = typeof file === "string" ? file.split("/").pop()!.replace(/^\d+-/, "") : file.name;
+          const slot = count === 2 && index === 1 ? 2 : Math.min(index, 2);
+          const position = count === 1 ? { x: 0, angle: 0 } : positions[slot];
+          const key = typeof file === "string" ? file : [name, file.size, file.lastModified].join("-");
+          const copy = copies.get(key) ?? 0;
+          copies.set(key, copy + 1);
+          const thumbnail = <Thumbnail file={file} name={name} />;
+          return <div key={key + ":" + copy} className={styles.tile} title={name} style={{
+            "--index": index, "--x": position.x + "px", "--angle": position.angle + "deg",
+            "--fan": count === 1 ? 0 : slot, zIndex: side === "user" ? index : count - index,
+          } as CSSProperties}>
+            {typeof file === "string"
+              ? <a href={artifactHref(file)} aria-label={`Download ${name}`} download={name}>{thumbnail}</a>
+              : thumbnail}
+            {draft && typeof file !== "string" && <button type="button" className={styles.remove}
+              aria-label={`Remove ${name}`} onClick={() => props.remove(file)}>
+              <Rounded><span><Cross size={12} /></span></Rounded>
+            </button>}
+          </div>;
+        })}
+      </div>
+    </>}
+  </div>;
+}

@@ -7,6 +7,7 @@ import { KickIcon, MessageBubble, RetryButton, Rounded } from "@kick/ui";
 import { kickRequest, postJson } from "./api";
 import type { Snapshot } from "./api";
 import { ComputerMode } from "./computer-mode";
+import { AttachmentStack } from "./attachment-stack";
 import { MessageContent } from "./message-content";
 import { ModelPicker } from "./model-picker";
 import { usePersonalChat } from "./use-personal-chat";
@@ -22,6 +23,11 @@ type Submission = {
 function artifactPath(id: string, file: File, index: number) {
   const name = file.name.replace(/[^\p{L}\p{N}_. -]/gu, "_").slice(0, 120);
   return `uploads/${id}/${index + 1}-${name || "file"}`;
+}
+
+function ownsTextInput(target: EventTarget | null) {
+  return target instanceof HTMLElement && (target.isContentEditable
+    || target.closest('input, textarea, select, [role="textbox"], [role="dialog"]'));
 }
 
 function groups(snapshot: Snapshot | null) {
@@ -52,12 +58,14 @@ export function KickChat() {
   const { snapshot, initialSequence, error: connectionError, refresh, modelSaved } = usePersonalChat();
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  const removeFile = (file: File) => setFiles(current => current.filter(item => item !== file));
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const [failed, setFailed] = useState<Submission | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
   const attachmentInput = useRef<HTMLInputElement>(null);
+  const messageInput = useRef<HTMLTextAreaElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const composerPosition = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
@@ -78,6 +86,34 @@ export function KickChat() {
     <span role="status" aria-label="Kick is working" className={styles.working}>• • •</span>
   </MessageBubble>;
   const canSend = Boolean(chatId && !busy && (text.trim() || files.length));
+
+  useEffect(() => {
+    function focusOnTyping(event: globalThis.KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.metaKey) return;
+      if ((event.ctrlKey || event.altKey) && !event.getModifierState("AltGraph")) return;
+      if (event.key.length !== 1 && event.key !== "Dead") return;
+      if (ownsTextInput(event.target)) return;
+      if (event.key === " " && event.target instanceof HTMLElement && event.target.closest('button, a, [role="button"]')) return;
+      // Move focus before the browser inserts the character, preserving the draft and caret.
+      messageInput.current?.focus({ preventScroll: true });
+    }
+
+    function pasteFiles(event: ClipboardEvent) {
+      if (event.defaultPrevented || !event.clipboardData?.files.length) return;
+      if (event.target !== messageInput.current && ownsTextInput(event.target)) return;
+      const pasted = Array.from(event.clipboardData.files);
+      event.preventDefault();
+      setFiles(current => [...current, ...pasted]);
+      messageInput.current?.focus({ preventScroll: true });
+    }
+
+    window.addEventListener("keydown", focusOnTyping);
+    window.addEventListener("paste", pasteFiles);
+    return () => {
+      window.removeEventListener("keydown", focusOnTyping);
+      window.removeEventListener("paste", pasteFiles);
+    };
+  }, []);
 
   const scrollToLatest = useCallback((instant = false) => {
     const view = transcript.current;
@@ -273,31 +309,29 @@ export function KickChat() {
                   disabled={!canSend}><KickIcon name="play" /></button>}
             </Rounded>
           </div>
-          {!!files.length && <div className={styles.attachments}>
-            {files.map((file, index) => <Rounded key={index} radius={21}>
-              <button type="button" className={styles.control} aria-label={`Remove ${file.name}`}
-                onClick={() => setFiles((current) => current.filter((_, n) => n !== index))}>{file.name} ×</button>
-            </Rounded>)}
-          </div>}
-          <Rounded radius={25}>
-            <div className={styles.composerBar}>
-              <input ref={attachmentInput} type="file" multiple hidden onChange={(event) => {
-                const next = Array.from(event.currentTarget.files ?? []);
-                event.currentTarget.value = "";
-                setFiles((current) => [...current, ...next]);
-              }} />
-              <Rounded>
-                <button type="button" className={styles.attachment} aria-label="Attach files"
-                  onClick={() => attachmentInput.current?.click()} disabled={!chatId}><KickIcon name="clip" /></button>
-              </Rounded>
-              <Rounded radius={21}>
-                <textarea aria-label="Message" enterKeyHint="send" placeholder="Message…" rows={1}
-                  maxLength={16_000} value={text} onChange={(event) => setText(event.currentTarget.value)}
-                  onFocus={showControls} onClick={showControls}
-                  onKeyDown={composerKeyDown} className={styles.input} />
-              </Rounded>
-            </div>
-          </Rounded>
+          <AttachmentStack side="composer" files={files} remove={removeFile}>
+            <Rounded radius={25}>
+              <div className={styles.composerBar}>
+                <input ref={attachmentInput} type="file" multiple hidden onChange={(event) => {
+                  const next = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = "";
+                  setFiles((current) => [...current, ...next]);
+                }} />
+                <Rounded>
+                  <button type="button" className={styles.attachment} aria-label="Attach files"
+                    onClick={() => attachmentInput.current?.click()} disabled={!chatId}><KickIcon name="clip" /></button>
+                </Rounded>
+                <Rounded radius={21}>
+                  <div className={styles.inputFrame}>
+                    <textarea ref={messageInput} aria-label="Message" enterKeyHint="send" placeholder="Message…" rows={1}
+                      maxLength={16_000} value={text} onChange={(event) => setText(event.currentTarget.value)}
+                      onFocus={showControls} onClick={showControls}
+                      onKeyDown={composerKeyDown} className={styles.input} />
+                  </div>
+                </Rounded>
+              </div>
+            </Rounded>
+          </AttachmentStack>
         </form>
       </div>
     </>

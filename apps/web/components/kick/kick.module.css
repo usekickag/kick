@@ -349,17 +349,25 @@
   background: var(--paper);
 }
 
+.inputFrame {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
 .input {
   field-sizing: content;
   width: 100%;
   height: auto;
   min-width: 0;
-  min-height: 41px;
-  max-height: 117px;
+  min-height: 39px;
+  max-height: 115px;
   padding: 10px 14px;
   resize: none;
-  border: 1px solid var(--line);
-  background: var(--paper);
+  border: 0;
+  background: transparent;
   color: inherit;
   overflow-wrap: anywhere;
 }
@@ -371,20 +379,6 @@
 .input:focus {
   outline: none;
   caret-color: var(--accent-strong);
-}
-
-.attachments {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.attachments .control {
-  max-width: 100%;
-  overflow: hidden;
-  display: block;
-  text-overflow: ellipsis;
-  background: var(--surface);
 }
 
 .mode {

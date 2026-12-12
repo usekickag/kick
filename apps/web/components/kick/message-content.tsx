@@ -8,11 +8,14 @@ import type { Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { MarkdownTable, MessageBubble } from "@kick/ui";
+import { artifactHref, artifactRoute, AttachmentStack, isPhoto } from "./attachment-stack";
 import styles from "./kick.module.css";
 
+declare module "hast" {
+  interface ElementData { attachments?: string[] }
+}
+
 const attachment = /^Attached file: (uploads\/[\da-f-]{36}\/\d+-[^/]+)$/i;
-const artifactRoute = "/api/kick/artifacts?";
-const artifactHref = (path: string) => artifactRoute + new URLSearchParams({ path });
 
 function safeLink(value: string) {
   if (value.startsWith(artifactRoute)) {
@@ -29,17 +32,40 @@ function safeLink(value: string) {
   return "";
 }
 
-function AttachmentLink({ path }: { path: string }) {
-  return <a href={artifactHref(path)} download>{path.slice(path.lastIndexOf("/") + 1).replace(/^\d+-/, "")}</a>;
+// Only load images served by Kick. Remote Markdown images stay as alt text.
+function extractAttachments(paragraph: Element, files: Set<string>) {
+  const content: Element["children"] = [];
+  for (const child of paragraph.children) {
+    let path: string | undefined;
+    if (child.type === "text") path = attachment.exec(child.value.trim())?.[1];
+    if (child.type === "element" && child.tagName === "img") {
+      const url = safeLink(String(child.properties.src ?? ""));
+      if (url.startsWith(artifactRoute)) {
+        const source = new URLSearchParams(url.slice(artifactRoute.length)).get("path");
+        if (source && isPhoto(source)) path = source;
+      }
+    }
+    if (path) files.add(path);
+    else content.push(child);
+  }
+  if (content.length === paragraph.children.length) return;
+  const spacer = (child: Element["children"][number]) =>
+    child.type === "text" ? !child.value.trim() : child.type === "element" && child.tagName === "br";
+  const first = content.findIndex(child => !spacer(child));
+  paragraph.children = first < 0 ? [] : content.slice(first, content.findLastIndex(child => !spacer(child)) + 1);
 }
 
-// Split only top-level code blocks, after Markdown has resolved lists and links.
-function separateCodeBlocks() {
+function separateBlocks() {
   return (tree: Root) => {
     const bubbles: Element[] = [];
+    const files = new Set<string>();
     let prose: Element | undefined;
     for (const node of tree.children) {
       if (node.type !== "element") continue;
+      if (node.tagName === "p") {
+        extractAttachments(node, files);
+        if (!node.children.length) continue;
+      }
       if (node.tagName === "pre") {
         bubbles.push({ type: "element", tagName: "div", properties: {}, children: [node] });
         prose = undefined;
@@ -51,6 +77,8 @@ function separateCodeBlocks() {
         prose.children.push(node);
       }
     }
+    if (files.size) bubbles.push({ type: "element", tagName: "figure", properties: {}, children: [],
+      data: { attachments: [...files] } });
     tree.children = bubbles;
   };
 }
@@ -102,10 +130,6 @@ const components: Components = {
     return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
   },
   img({ alt }) { return alt ? <span>{alt}</span> : null; },
-  p({ children }) {
-    const path = typeof children === "string" ? attachment.exec(children)?.[1] : undefined;
-    return <p>{path ? <AttachmentLink path={path} /> : children}</p>;
-  },
   table: MarkdownTable,
 };
 
@@ -113,13 +137,23 @@ export const MessageContent = memo(function MessageContent({ text, formatted, en
   text: string; formatted: boolean; enter: boolean;
 }) {
   if (formatted) {
-    return <Markdown components={{ ...components, div: ({ children }) =>
-      <MessageBubble formatted enter={enter}>{children}</MessageBubble> }}
-      remarkPlugins={[remarkGfm, remarkBreaks]} rehypePlugins={[separateCodeBlocks]}
+    return <Markdown components={{ ...components,
+      div: ({ children }) => <MessageBubble formatted enter={enter}>{children}</MessageBubble>,
+      figure: ({ node }) => node?.data?.attachments && <AttachmentStack side="agent" files={node.data.attachments} enter={enter} />,
+    }}
+      remarkPlugins={[remarkGfm, remarkBreaks]} rehypePlugins={[separateBlocks]}
       urlTransform={(url, key) => key === "href" ? safeLink(url) : ""} skipHtml>{text}</Markdown>;
   }
-  return <MessageBubble tone="user" enter={enter}>{text.split("\n").map((line, index) => {
+  const files: string[] = [];
+  const lines: string[] = [];
+  for (const line of text.split("\n")) {
     const path = attachment.exec(line)?.[1];
-    return <span key={index}>{index > 0 && "\n"}{path ? <AttachmentLink path={path} /> : line}</span>;
-  })}</MessageBubble>;
+    if (path) files.push(path);
+    else lines.push(line);
+  }
+  const body = lines.join("\n");
+  return <>
+    {!!body.trim() && <MessageBubble tone="user" enter={enter}>{body}</MessageBubble>}
+    {files.length > 0 && <AttachmentStack side="user" files={files} enter={enter} />}
+  </>;
 });

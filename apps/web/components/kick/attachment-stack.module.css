@@ -1,0 +1,208 @@
+.draft, .sent {
+  --motion: 180ms cubic-bezier(0.337, 0.723, 0.064, 1);
+  position: relative;
+  isolation: isolate;
+  max-width: 100%;
+}
+
+.draft {
+  /* The field starts after the bar inset, attachment button and 3px gap. */
+  --origin: calc(4px + 41px + 3px + 15px);
+  --preview: calc(var(--stack-width) / 3);
+  transition: margin-top var(--motion);
+}
+
+.draft:has(> .toggle) textarea {
+  padding-left: calc(14px + var(--preview) + 8px);
+}
+
+.draft textarea {
+  transition: padding-left var(--motion);
+}
+
+.draft[data-open] {
+  --preview: 16px;
+  margin-top: 52px;
+}
+
+.sent {
+  width: var(--stack-width);
+  height: 55.61px;
+  transition: width var(--motion), height var(--motion);
+}
+
+.sent[data-open] {
+  width: calc(var(--count) * 52px - 4px);
+  height: 49px;
+}
+
+.sent[data-enter] {
+  animation: arrive var(--motion) both;
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(9px); }
+}
+
+.toggle, .remove {
+  position: absolute;
+  border: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+}
+
+.toggle {
+  inset: 0;
+  width: 100%;
+}
+
+.draft .toggle {
+  left: calc(var(--origin) - 4px);
+  top: 50%;
+  transform: translateY(-50%);
+  height: 28px;
+  width: calc(var(--preview) + 8px);
+  transition: width var(--motion);
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px dashed var(--frame-line);
+  color: rgb(0 0 0 / 25%);
+  opacity: 0;
+  scale: 0.7;
+  transition: opacity var(--motion), scale var(--motion);
+}
+
+.strip {
+  position: absolute;
+  inset: calc(50% - 24px) 0 auto;
+  height: 49px;
+  pointer-events: none;
+  scrollbar-width: none;
+  transition: top var(--motion);
+}
+
+.draft[data-open] .strip {
+  top: -52px;
+}
+
+[data-open] > .strip {
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  pointer-events: auto;
+}
+
+.tile {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  left: var(--x);
+  transform: scale(1) rotate(var(--angle));
+  transition: left var(--motion), transform var(--motion), opacity var(--motion);
+  filter: drop-shadow(0 1px rgb(0 0 0 / 10%));
+}
+
+.draft .tile {
+  left: calc(var(--origin) - 16px + var(--x) / 3);
+  transform: scale(calc(1 / 3)) rotate(var(--angle));
+}
+
+.tile:nth-child(n + 4), .remove {
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  .draft:not([data-open]):has(> .toggle:hover) {
+    --preview: calc(min(5, var(--count)) * 19px - 3px);
+  }
+
+  .draft:not([data-open]) .toggle:hover + .strip .tile:nth-child(-n + 5) {
+    left: calc(var(--origin) - 16px + var(--index) * 19px);
+    transform: scale(calc(1 / 3)) rotate(0deg);
+    opacity: 1;
+  }
+
+  .sent:not([data-open]):has(.tile:nth-child(2)):hover {
+    width: calc(var(--stack-width) + 16px);
+  }
+
+  .sent:not([data-open]):hover .tile {
+    left: calc(var(--x) + var(--fan) * 8px);
+  }
+}
+
+[data-open] .strip .tile {
+  left: calc(var(--index) * 52px);
+  transform: scale(1) rotate(0deg);
+  opacity: 1;
+}
+
+.draft[data-open] .strip .tile {
+  left: calc(12px + var(--index) * 52px);
+}
+
+.tile a, .photo, .photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.photo {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.photo img {
+  object-fit: cover;
+}
+
+.document {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  font-size: 30px;
+  color: var(--muted);
+}
+
+.photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px dashed var(--frame-line);
+  border-radius: inherit;
+}
+
+.remove {
+  width: 22px;
+  height: 22px;
+  right: -2px;
+  top: -2px;
+  transition: opacity var(--motion);
+}
+
+.remove span {
+  display: grid;
+  color: white;
+  background: rgb(0 0 0 / 35%);
+}
+
+.draft[data-open] :is(.remove, .close) {
+  opacity: 1;
+  scale: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draft, .sent, .draft textarea, .draft .toggle, .strip, .tile, .remove, .close {
+    transition: none;
+    animation: none;
+  }
+}
