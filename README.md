@@ -22,6 +22,14 @@ To set up passkeys locally, open `http://localhost:3000` and sign in with your p
 
 The generated configuration points to an OpenAI-compatible endpoint at `http://host.docker.internal:11434/v1`. Run your local provider separately, and make sure it accepts requests from Docker. The SQLite database lives in the `kick_state` Compose volume. The Virtual workspace and Chromium profile live in `kick_virtual`. Stop the services with `docker compose down` when you want to keep those volumes.
 
+### Virtual browser sandbox
+
+Virtual runs Chromium as the unprivileged `node` user with its browser sandbox enabled. The Docker host must support unprivileged user namespaces. Compose loads [the Virtual seccomp profile](docker/chromium-seccomp.json) and drops all container capabilities. If the host blocks sandbox startup, browser actions fail. Keep the sandbox enabled when troubleshooting.
+
+After upgrading, run `docker compose up -d --build` to install the pinned browser and apply the profile. A separately managed Virtual container also needs to be rebuilt and recreated with the same security options. After opening a page in Virtual, verify the renderer from a POSIX shell with `docker compose exec -T virtual node --input-type=module < docker/check-renderer.mjs`.
+
+The profile is based on [Moby seccomp v0.3.0](https://github.com/moby/profiles/blob/4b8214fc4971e06172938a1f1554ccff6647ee80/seccomp/default.json) under the [Apache 2.0 license](docker/chromium-seccomp.LICENSE). Kick permits Chromium to create user, PID and network namespaces and to use `chroot` within its user namespace. Review these changes when refreshing the profile.
+
 ## Use the API
 
 The base URL is `http://127.0.0.1:3000/api/kick`. For scripts, send `Authorization: Bearer <KICK_API_TOKEN>` on every request except health. Send JSON unless the route accepts a file. The API binds to loopback in the supplied Compose configuration.

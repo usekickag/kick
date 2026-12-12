@@ -1,6 +1,6 @@
-FROM oven/bun:1.4.5 AS bun
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS bun
 
-FROM node:24-bookworm-slim AS workspace
+FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS workspace
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
@@ -18,7 +18,6 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 COPY apps/web ./apps/web
 COPY packages/core ./packages/core
 COPY packages/ui ./packages/ui
-COPY docker ./docker
 RUN mkdir -p /kick-data && chown node:node /kick-data
 
 FROM workspace AS worker
@@ -43,6 +42,7 @@ RUN apt-get update \
            && bun run --cwd packages/core playwright install --with-deps chromium; \
        fi \
     && rm -rf /var/lib/apt/lists/*
+COPY docker/virtual-start.sh ./docker/virtual-start.sh
 USER node
 WORKDIR /app/packages/core
 CMD ["/bin/sh", "/app/docker/virtual-start.sh"]

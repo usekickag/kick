@@ -14,8 +14,8 @@
     "@ai-sdk/openai-compatible": "^3.0.0",
     "@js-temporal/polyfill": "^0.5.1",
     "ai": "^7.0.0",
-    "node-html-parser": "^9.0.18",
-    "playwright": "1.65.2",
+    "node-html-parser": "^9.0.20",
+    "playwright": "1.66.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {

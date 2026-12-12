@@ -16,12 +16,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           package-manager-cache: false
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.5"
       - run: bun install --frozen-lockfile --ignore-scripts
@@ -38,8 +38,8 @@ jobs:
     env:
       KICK_TEST_WEB_PASSWORD: kick-ci-fixture-password
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
       - run: |
@@ -95,6 +95,8 @@ jobs:
           const afterLogout = await fetch(origin + "/api/kick/personal", { headers: { cookie } });
           assert.equal(afterLogout.status, 401);
           JS
+      - name: Verify the running Chromium renderer sandbox
+        run: docker compose exec -T virtual node --input-type=module < docker/check-renderer.mjs
       - if: failure()
         run: docker compose logs --tail 60
       - if: always()

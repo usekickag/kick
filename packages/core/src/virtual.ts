@@ -49,7 +49,9 @@ async function ensureParent(requested: string) {
 function browser() {
   context ??= chromium.launchPersistentContext(resolve(root, "../browser"), {
     executablePath: process.env.KICK_VIRTUAL_BROWSER_PATH?.trim() || undefined,
-    headless: !process.env.DISPLAY, chromiumSandbox: false, acceptDownloads: false,
+    headless: !process.env.DISPLAY,
+    chromiumSandbox: true,
+    acceptDownloads: false,
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
