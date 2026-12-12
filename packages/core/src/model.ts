@@ -43,6 +43,14 @@ function createDriver(connection: Provider, name: string | undefined, effort?: E
       }) : undefined,
     })(name);
   return async ({ system, messages, tools, signal, onTextDelta }) => {
+    if (router && messages.some(message => message.role === "user" && Array.isArray(message.content)
+      && message.content.some(part => part.type === "file" && part.mediaType.startsWith("image/")))) {
+      const catalog = await connection.catalog().catch(() => undefined);
+      signal.throwIfAborted();
+      if (catalog?.find(item => item.id === name)?.imageInput === false) {
+        throw new HttpError(400, "This model can’t see images. Choose a model with image input and retry.");
+      }
+    }
     const definitions: ToolSet = {};
     for (const [name, definition] of Object.entries(tools)) {
       definitions[name] = tool(definition);

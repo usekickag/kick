@@ -216,11 +216,35 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
+  gap: 5px;
 }
 
 .group[data-role="user"] {
   align-items: flex-end;
+}
+
+.completed {
+  margin-bottom: -2px;
+  color: rgb(0 0 0 / 40%);
+  font-size: 12px;
+  line-height: 15px;
+}
+
+.group .codeBlock {
+  padding: 0;
+  background: transparent;
+}
+
+.group .codeBlock code {
+  font: inherit;
+}
+
+.codeKeyword {
+  color: #7a895c;
+}
+
+.codeValue {
+  color: #a06fb1;
 }
 
 @property --composer-fade-opacity {

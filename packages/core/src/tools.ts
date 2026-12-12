@@ -7,6 +7,7 @@ import type { Run } from "./chat.ts";
 import type { Db } from "./database.ts";
 import { availableGrant, queueHostCommand } from "./direct.ts";
 import { HttpError } from "./http.ts";
+import type { TurnImages } from "./image-attachments.ts";
 import { orchestratedProject, peerAgents } from "./projects.ts";
 import { searchWeb, webSearchInput } from "./web-search.ts";
 
@@ -135,6 +136,7 @@ export class VirtualClient {
 }
 
 export async function executeTool(context: {
+  images?: TurnImages;
   db: Db;
   run: Run;
   virtual: VirtualClient;
@@ -164,7 +166,12 @@ export async function executeTool(context: {
     return { value: { results }, waiting: false, delegatedResults: results };
   }
   if (name === "virtual") {
-    const value = await virtual.execute(run, virtualInput.parse(input), signal);
+    const action = virtualInput.parse(input);
+    if (action.action === "read" && context.images?.messages.has(action.path)) {
+      await context.images.attach(action.path, virtual, signal);
+      return { value: { path: action.path, image: "Loaded in the original user message." }, waiting: false };
+    }
+    const value = await virtual.execute(run, action, signal);
     return { value, waiting: false };
   }
   if (name === "direct_shell") {

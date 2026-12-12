@@ -5,6 +5,7 @@ import type { FormEvent, KeyboardEvent } from "react";
 import type { Message } from "../../../../packages/core/src/chat.ts";
 import { KickIcon, MessageBubble, RetryButton, Rounded } from "@kick/ui";
 import { kickRequest, postJson } from "./api";
+import type { Snapshot } from "./api";
 import { ComputerMode } from "./computer-mode";
 import { MessageContent } from "./message-content";
 import { ModelPicker } from "./model-picker";
@@ -23,12 +24,26 @@ function artifactPath(id: string, file: File, index: number) {
   return `uploads/${id}/${index + 1}-${name || "file"}`;
 }
 
-function groups(messages: Message[]) {
-  const grouped: Message[][] = [];
-  for (const message of messages) {
+function groups(snapshot: Snapshot | null) {
+  const grouped: { messages: Message[]; duration?: number }[] = [];
+  if (!snapshot) return grouped;
+  const durations = new Map<string, number>();
+  for (const run of snapshot.runs) {
+    if (run.status === "completed" && run.finished_at !== null) {
+      durations.set(run.id, Math.max(1, Math.round((run.finished_at - run.created_at) / 1000)));
+    }
+  }
+  for (const message of snapshot.messages) {
     const previous = grouped.at(-1);
-    if (previous?.[0].role === message.role && previous[0].run_id === message.run_id) previous.push(message);
-    else grouped.push([message]);
+    const first = previous?.messages[0];
+    if (previous && first?.role === message.role && first.run_id === message.run_id) {
+      previous.messages.push(message);
+      continue;
+    }
+    const duration = message.role === "assistant" ? durations.get(message.run_id) : undefined;
+    grouped.push({ messages: [message], duration });
+    // Steering can split one turn into several assistant groups.
+    if (duration !== undefined) durations.delete(message.run_id);
   }
   return grouped;
 }
@@ -56,7 +71,7 @@ export function KickChat() {
     ?? snapshot?.runs.find((run) => run.status === "queued");
   const active = Boolean(activeRun);
   const lastRunFailed = latestRun?.status === "failed" || latestRun?.status === "interrupted";
-  const messageGroups = groups(snapshot?.messages ?? []);
+  const messageGroups = groups(snapshot);
   const lastMessage = snapshot?.messages.at(-1);
   const typingInLastGroup = activeRun && lastMessage?.role === "assistant" && lastMessage.run_id === activeRun.id;
   const typingIndicator = active && <MessageBubble>
@@ -226,13 +241,11 @@ export function KickChat() {
         }}>
         <div className={styles.messages} role="log" aria-label="Kick conversation" aria-live="polite">
           {snapshot && !snapshot.messages.length && <div className={styles.group}><MessageBubble>hey! i’m your personal agent.</MessageBubble></div>}
-          {messageGroups.map((group, index) => (
+          {messageGroups.map(({ messages: group, duration }, index) => (
             <div key={group[0].id} className={styles.group} data-role={group[0].role}>
-              {group.map((message) => <MessageBubble key={message.id} formatted={message.role === "assistant"}
-                tone={message.role === "user" ? "user" : "agent"}
-                enter={initialSequence !== null && message.seq > initialSequence}>
-                <MessageContent text={message.text} formatted={message.role === "assistant"} />
-              </MessageBubble>)}
+              {duration !== undefined && <span className={styles.completed}>Completed in {duration}s</span>}
+              {group.map((message) => <MessageContent key={message.id} text={message.text}
+                formatted={message.role === "assistant"} enter={initialSequence !== null && message.seq > initialSequence} />)}
               {typingInLastGroup && index === messageGroups.length - 1 && typingIndicator}
             </div>
           ))}

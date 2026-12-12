@@ -6,7 +6,7 @@ export type Snapshot = {
   conversation: AgentChat;
   cursor: number;
   messages: Message[];
-  runs: (Run & { error: string | null })[];
+  runs: (Run & { created_at: number; finished_at: number | null; error: string | null })[];
   model: ModelInfo | null;
   providers: ProviderInfo[];
 };

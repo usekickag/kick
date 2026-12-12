@@ -65,6 +65,10 @@ test("the picker keeps chat models, deduplicates IDs and orders only supported e
   assert.deepEqual(result.map(model => model.id), ["openai/fixture", "simple"]);
   assert.deepEqual(result[0], { id: "openai/fixture", label: "Fixture", efforts: ["low", "high"], defaultEffort: "high" });
   assert.deepEqual(result[1].efforts, []);
+  assert.deepEqual(parseCatalog({ data: [
+    { id: "vision", architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] } },
+    { id: "chat", architecture: { input_modalities: ["text"] } },
+  ] }, true).map(model => model.imageInput), [true, false]);
 });
 
 test("the compatible provider calls tools, streams text, and keeps provider failures out of logs", async (t) => {
@@ -143,6 +147,15 @@ test("the compatible provider calls tools, streams text, and keeps provider fail
     assert.equal(result.calls[0]?.toolName, "virtual");
     assert.deepEqual(result.calls[0]?.input, { action: "list" });
     assert.match(JSON.stringify(request), /"tools":\[/);
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+    await modelFromEnv()({ ...options, messages: [{ role: "user", content: [
+      { type: "text", text: "Describe this screenshot" }, { type: "file", data: png, mediaType: "image/png" },
+    ] }] });
+    const payload = request as { messages: { content: unknown }[] };
+    assert.deepEqual(payload.messages.at(-1)?.content, [
+      { type: "text", text: "Describe this screenshot" },
+      { type: "image_url", image_url: { url: "data:image/png;base64," + png.toString("base64") } },
+    ]);
     const db = new Db(":memory:");
     try {
       const selection = modelSelection(db);
