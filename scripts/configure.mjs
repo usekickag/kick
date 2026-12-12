@@ -18,6 +18,7 @@ const username = setUsername ? usernameArg.trim() : undefined;
 let usernameValue;
 if (username) {
   const quote = !username.includes("'") ? "'" : !/["$]/.test(username) ? '"' : undefined;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: reject ASCII control characters in single-line .env values
   if (!quote || /[\x00-\x1f\x7f\\]/.test(username)) {
     console.error("Enter a username that can be saved on one line in .env without escaping.");
     process.exit(1);

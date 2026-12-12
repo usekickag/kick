@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit",
-    "start": "node src/main.ts",
-    "virtual": "node src/virtual.ts",
-    "test": "node --test test/*.test.ts"
+    "build": "bun --bun tsc --noEmit",
+    "start": "bun src/main.ts",
+    "virtual": "bun src/virtual.ts",
+    "test": "bun test test/"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.0",

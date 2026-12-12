@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit"
+    "build": "bun --bun tsc --noEmit"
   },
   "dependencies": {
     "@lisse/react": "^0.7.2"

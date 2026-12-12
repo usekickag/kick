@@ -12,7 +12,8 @@ type Session = {
 };
 // App Router can load the login and proxy handlers in separate bundles in the same process.
 const web = globalThis as typeof globalThis & { kickBrowserSessions?: Map<string, Session> };
-const sessions = web.kickBrowserSessions ??= new Map<string, Session>();
+web.kickBrowserSessions ??= new Map<string, Session>();
+const sessions = web.kickBrowserSessions;
 
 function digest(value: string) {
   return createHash("sha256").update(value).digest();
