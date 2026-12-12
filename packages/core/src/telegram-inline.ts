@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { Db } from "./database.ts";
+import { replyLanguage } from "./kick-personality.ts";
 import type { ModelDriver } from "./model.ts";
 import { logTelegram, TelegramError } from "./telegram-api.ts";
 import type { TelegramApi } from "./telegram-api.ts";
@@ -8,7 +9,7 @@ type InlineQuery = { id: string; from: { id: number }; query: string; offset?: s
 type Chosen = { result_id: string; from: { id: number }; query: string; inline_message_id?: string };
 type Job = { message_id: string; query: string; status: string; answer: string | null };
 export const cancelInline = "kick:inline:cancel";
-const genericPrompt = "You are Kick, a clear, friendly general-purpose assistant. Answer the current question directly and concisely. Your answer will be posted in a Telegram chat. Keep it suitable for sharing.";
+const genericPrompt = "You are Kick, a clear, friendly general-purpose assistant. Answer the current question directly and concisely. Your answer will be posted in a Telegram chat. Keep it suitable for sharing. " + replyLanguage;
 
 function bounded(text: string, limit: number) {
   return text.replaceAll("\0", "").toWellFormed().slice(0, limit).toWellFormed();

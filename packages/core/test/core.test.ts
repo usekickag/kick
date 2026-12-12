@@ -121,7 +121,8 @@ test("Kick sends distinct chat bubbles in order without repeating one as the fin
     }));
     const model: ModelDriver = async ({ system, messages, tools }) => {
       assert.match(system, /Default to lowercase in casual prose/);
-      assert.match(system, /Call send_message once per bubble/);
+      assert.match(system, /For a simple answer, return one plain final reply without calling tools/);
+      assert.match(system, /Use send_message when you need to show a separate bubble before finishing/);
       assert.match(system, /The Virtual desktop is disconnected/);
       assert.match(system, /Direct requires a signed-in browser run/);
       assert.match(system, /unless a tool result confirms that exact action/);
