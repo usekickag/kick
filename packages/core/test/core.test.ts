@@ -8,7 +8,7 @@ import type { ModelMessage } from "ai";
 import { Db } from "../src/database.ts";
 import {
   addMessage, agentConversation, claimRun, createTeamAgent, history, personalConversation,
-  recoverRuns, searchMessages, setRunState, snapshot, submit,
+  recoverRuns, searchMessages, setRunState, snapshot, submit, takeGuidance,
 } from "../src/chat.ts";
 import { availableGrant, claimCommand, getCommandResult, hello, newGrant, queueHostCommand, reportCommand, tickDirect } from "../src/direct.ts";
 import { explicitMemory, memoryContext, saveMemory, saveSkill } from "../src/knowledge.ts";
@@ -40,6 +40,34 @@ test("explicit memories can be reused, edited, and removed", () => {
   db.run("DELETE FROM memory WHERE id = ?", entry!.id);
   assert.deepEqual(memoryContext(db), []);
   db.raw.close();
+});
+
+test("seen receipts use first pickup time and wait for each steering message to be applied", t => {
+  let now = 1000;
+  const db = new Db(":memory:", () => now);
+  t.after(() => db.raw.close());
+  const room = personalConversation(db).id;
+  const receipts = () => snapshot(db, room).messages.map(message => message.seen_at);
+  submit(db, room, { id: randomUUID(), text: "Hello", mode: "steer" });
+  assert.deepEqual(receipts(), [null]);
+  now = 2000;
+  const run = claimRun(db)!;
+  assert.deepEqual(receipts(), [2000]);
+  addMessage(db, run, "assistant", "question", "Which one?");
+  setRunState(db, run, "waiting");
+  submit(db, room, { id: randomUUID(), text: "The first", mode: "steer" });
+  now = 3000;
+  setRunState(db, run, "running");
+  assert.deepEqual(receipts(), [2000, null, null]);
+  now = 4000;
+  takeGuidance(db, run);
+  submit(db, room, { id: randomUUID(), text: "Also the second", mode: "steer" });
+  assert.deepEqual(receipts(), [2000, null, 4000, null]);
+  now = 5000;
+  takeGuidance(db, run);
+  setRunState(db, run, "completed");
+  assert.deepEqual(receipts(), [2000, null, 4000, 5000]);
+  assert.equal(snapshot(db, room).messages[1].created_at, 2000);
 });
 
 test("a queued follow-up is the current prompt after the earlier run finishes", () => {

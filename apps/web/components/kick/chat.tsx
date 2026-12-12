@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
-import type { Message } from "../../../../packages/core/src/chat.ts";
 import { KickIcon, MessageBubble, RetryButton, Rounded } from "@kick/ui";
 import { kickRequest, postJson } from "./api";
 import type { Snapshot } from "./api";
@@ -30,26 +29,45 @@ function ownsTextInput(target: EventTarget | null) {
     || target.closest('input, textarea, select, [role="textbox"], [role="dialog"]'));
 }
 
+const seenTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const replyTime = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+
+function MessageTime({ message, duration }: { message: Snapshot["messages"][number]; duration?: number }) {
+  const timestamp = message.role === "assistant" ? message.created_at : message.seen_at;
+  if (timestamp == null) return null;
+  return <span className={styles.timestamp}>
+    {duration !== undefined && <>Completed in {duration}s&nbsp; <b>·</b> &nbsp;</>}
+    {message.role === "user" && "Seen at "}
+    <time dateTime={new Date(timestamp).toISOString()}>
+      {(message.role === "user" ? seenTime : replyTime).format(timestamp)}
+    </time>
+  </span>;
+}
+
+const groupGapMs = 10 * 60_000;
+
 function groups(snapshot: Snapshot | null) {
-  const grouped: { messages: Message[]; duration?: number }[] = [];
+  const grouped: { messages: Snapshot["messages"]; duration?: number }[] = [];
   if (!snapshot) return grouped;
-  const durations = new Map<string, number>();
-  for (const run of snapshot.runs) {
-    if (run.status === "completed" && run.finished_at !== null) {
-      durations.set(run.id, Math.max(1, Math.round((run.finished_at - run.created_at) / 1000)));
-    }
-  }
+  const lastReply = new Map<string, (typeof grouped)[number]>();
   for (const message of snapshot.messages) {
     const previous = grouped.at(-1);
-    const first = previous?.messages[0];
-    if (previous && first?.role === message.role && first.run_id === message.run_id) {
+    const last = previous?.messages.at(-1);
+    if (previous && last?.role === message.role && last.run_id === message.run_id
+      && message.created_at - last.created_at < groupGapMs) {
       previous.messages.push(message);
       continue;
     }
-    const duration = message.role === "assistant" ? durations.get(message.run_id) : undefined;
-    grouped.push({ messages: [message], duration });
-    // Steering can split one turn into several assistant groups.
-    if (duration !== undefined) durations.delete(message.run_id);
+    const group = { messages: [message] };
+    grouped.push(group);
+    if (message.role === "assistant") lastReply.set(message.run_id, group);
+  }
+  // Only the final group of a split turn gets the completion footer.
+  for (const run of snapshot.runs) {
+    const reply = lastReply.get(run.id);
+    if (reply && run.status === "completed" && run.finished_at !== null) {
+      reply.duration = Math.max(1, Math.round((run.finished_at - run.created_at) / 1000));
+    }
   }
   return grouped;
 }
@@ -279,9 +297,9 @@ export function KickChat() {
           {snapshot && !snapshot.messages.length && <div className={styles.group}><MessageBubble>hey! i’m your personal agent.</MessageBubble></div>}
           {messageGroups.map(({ messages: group, duration }, index) => (
             <div key={group[0].id} className={styles.group} data-role={group[0].role}>
-              {duration !== undefined && <span className={styles.completed}>Completed in {duration}s</span>}
               {group.map((message) => <MessageContent key={message.id} text={message.text}
                 formatted={message.role === "assistant"} enter={initialSequence !== null && message.seq > initialSequence} />)}
+              <MessageTime message={group[group.length - 1]} duration={duration} />
               {typingInLastGroup && index === messageGroups.length - 1 && typingIndicator}
             </div>
           ))}

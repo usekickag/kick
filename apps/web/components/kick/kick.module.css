@@ -223,11 +223,12 @@
   align-items: flex-end;
 }
 
-.completed {
-  margin-bottom: -2px;
+.timestamp {
+  margin-top: -2px;
   color: rgb(0 0 0 / 40%);
   font-size: 12px;
   line-height: 15px;
+  white-space: nowrap;
 }
 
 .group .codeBlock {

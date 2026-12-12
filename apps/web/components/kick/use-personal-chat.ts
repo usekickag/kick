@@ -28,7 +28,7 @@ export function usePersonalChat() {
       stream.onopen = () => { clearTimeout(retry); void sync(); };
       stream.onmessage = (event: MessageEvent<string>) => {
         const { type } = JSON.parse(event.data) as { type: string };
-        if (type === "message.created" || type === "model.changed" || type.startsWith("run.")) void sync();
+        if (type === "message.created" || type === "steering.applied" || type === "model.changed" || type.startsWith("run.")) void sync();
       };
       stream.onerror = () => {
         setError("Connection lost");

@@ -27,6 +27,7 @@ export type Message = {
   skill_id: string | null;
   author_agent_id: string | null;
 };
+export type SnapshotMessage = Message & { created_at: number; seen_at: number | null };
 export type AgentChat = { id: string; title: string; created_at: number; agent_id: string };
 export type IncomingMessage = { id: string; text: string; mode: "steer" | "followup"; skillId?: string };
 
@@ -259,7 +260,14 @@ export function snapshot(db: Db, roomId: string) {
     return {
       conversation: chat,
       cursor: db.get<{ id: number }>("SELECT coalesce(max(id), 0) as id FROM events WHERE conversation_id = ?", chat.id)!.id,
-      messages: db.all("SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq", chat.id),
+      // Reuse the first pickup event, including for chats from before receipts existed.
+      messages: db.all<SnapshotMessage>(`SELECT m.*, CASE
+        WHEN m.role = 'user' AND m.author_agent_id IS NULL THEN (
+          SELECT e.created_at FROM events e WHERE e.run_id = m.run_id AND (
+            (m.kind = 'prompt' AND e.type = 'run.running') OR
+            (m.kind = 'steer' AND e.type = 'steering.applied' AND json_extract(e.data, '$.messageId') = m.id)
+          ) ORDER BY e.id LIMIT 1
+        ) END AS seen_at FROM messages m WHERE m.conversation_id = ? ORDER BY m.seq`, chat.id),
       runs: db.all(`SELECT id, conversation_id, status, origin, prompt, skill_id, stop_requested, created_at, finished_at, error
         FROM runs WHERE conversation_id = ? AND (origin <> 'schedule' OR
           (status = 'completed' AND EXISTS (SELECT 1 FROM messages m WHERE m.run_id = runs.id AND m.role = 'assistant')))
