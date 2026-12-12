@@ -2,21 +2,31 @@
   "name": "@kick/website",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "next dev -p 3001",
-    "build": "next build"
+    "dev": "bun run db:local && bun run --parallel dev:web dev:api",
+    "dev:web": "next dev -p 3001",
+    "dev:api": "vite",
+    "db:local": "bun scripts/local-database.ts",
+    "build": "next build && vite build && tsc -p worker",
+    "waitlist:export": "bun scripts/export.mjs",
+    "test": "bun test test/"
   },
   "dependencies": {
     "@fontsource-variable/funnel-display": "^5.3.1",
     "@fontsource-variable/funnel-sans": "^5.3.1",
     "@kick/ui": "workspace:*",
+    "@scritto/react": "^0.1.0",
     "next": "^16.5.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.3",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
-    "typescript": "^5.9.3"
+    "cf": "1.1.0",
+    "typescript": "^5.9.3",
+    "vite": "8.4.2"
   }
 }

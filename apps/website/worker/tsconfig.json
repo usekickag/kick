@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    "types": ["node", "vite/client"],
+    "incremental": false
+  },
+  "include": ["*.ts", "../.cloudflare/types/index.d.ts", "../cloudflare.config.ts", "../vite.config.ts"],
+  "exclude": []
+}

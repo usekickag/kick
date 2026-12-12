@@ -6,14 +6,19 @@
   max-width: 1920px;
   margin-inline: auto;
   color: #000;
-  font: 500 15px / 19px "Funnel Sans Variable", system-ui, sans-serif;
+  font:
+    500 15px / 19px "Funnel Sans Variable",
+    system-ui,
+    sans-serif;
   text-rendering: geometricPrecision;
   background:
     url("/art-left.webp") 10.32% 24.51% / 37.94% auto no-repeat,
     url("/art-right.webp") 89.3% 75.71% / 23.07% auto no-repeat;
 }
 
-.hero, .intro, .waitlist {
+.hero,
+.intro,
+.waitlist {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -32,17 +37,22 @@
   gap: 10px;
 }
 
-.intro h1, .hero p {
+.intro h1,
+.hero p {
   margin: 0;
 }
 
-.intro h1, .intro p {
+.intro h1,
+.intro p {
   -webkit-user-select: none;
   user-select: none;
 }
 
 .intro h1 {
-  font: 500 min(11vw, 64px) / 1 "Funnel Display Variable", system-ui, sans-serif;
+  font:
+    500 min(11vw, 64px) / 1 "Funnel Display Variable",
+    system-ui,
+    sans-serif;
   letter-spacing: -0.03em;
   padding-inline-end: 0.03em;
   white-space: nowrap;
@@ -60,22 +70,76 @@
 }
 
 .waitlist {
+  position: relative;
   gap: 8px;
   width: 100%;
 }
 
 .controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 111px;
   width: min(409px, 100%);
   gap: 10px;
 }
 
-.email {
-  --field-shadow: 0 1px rgb(0 0 0 / 5%);
+.field {
+  position: relative;
+  min-width: 0;
 }
 
-.email::placeholder, .consent {
+.email {
+  --field-shadow: 0 1px rgb(0 0 0 / 5%);
+  transition: color 160ms ease;
+}
+
+.email:disabled {
+  opacity: 1;
+}
+
+.field:not([data-status="idle"]) .email {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.message {
+  position: absolute;
+  inset: 11px 15px;
+  text-align: start;
+  pointer-events: none;
+  white-space: nowrap;
+  color: #96231b;
+}
+
+.screenReaderOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.field[data-status="joining"] .message {
+  color: #555;
+}
+
+.field[data-status="joined"] .message {
+  color: #24633d;
+}
+
+.challenge {
+  position: absolute;
+  top: calc(100% + 12px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .email {
+    transition: none;
+  }
+}
+
+.email::placeholder,
+.consent {
   color: rgb(0 0 0 / 25%);
   opacity: 1;
 }
@@ -83,23 +147,35 @@
 .controls .join[data-accent] {
   width: auto;
   min-width: 111px;
-  padding-inline: 14px;
   white-space: nowrap;
   background-image: linear-gradient(#fff3, #fff3), linear-gradient(#fff, #000);
   background-blend-mode: normal, soft-light;
 }
 
-.join:hover {
+.join scritto-text {
+  flex: none;
+}
+
+.join:hover:enabled {
   filter: brightness(0.97);
 }
 
 .waitlist p {
-  font: 400 12px / 15px "Funnel Sans Variable", system-ui, sans-serif;
+  font:
+    400 12px / 15px "Funnel Sans Variable",
+    system-ui,
+    sans-serif;
   text-wrap: balance;
 }
 
-.notice, .waitlist:focus-within .consent, .consent:hover, .email:focus::placeholder {
+.consent:hover,
+.waitlist:focus-within .consent,
+.email:focus::placeholder {
   color: #555;
+}
+
+.field:not([data-status="idle"]) .email::placeholder {
+  opacity: 0;
 }
 
 .footer {
@@ -128,8 +204,12 @@
 
 @media (max-width: 1200px), (max-height: 700px) {
   .page {
-    background-position: left 6% top 8%, right 6% bottom 10%;
-    background-size: min(55%, 38vh) auto, min(32%, 19vh) auto;
+    background-position:
+      left 6% top 8%,
+      right 6% bottom 10%;
+    background-size:
+      min(55%, 38vh) auto,
+      min(32%, 19vh) auto;
   }
 }
 
