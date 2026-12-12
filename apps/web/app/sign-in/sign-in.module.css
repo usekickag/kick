@@ -40,22 +40,6 @@
   min-width: 0;
 }
 
-.input {
-  appearance: none;
-  box-sizing: border-box;
-  height: 41px;
-  border-radius: 999px;
-  font: inherit;
-  color: inherit;
-  display: block;
-  width: 100%;
-  min-width: 0;
-  padding: 10px 14px;
-  border: 1px dashed rgb(0 0 0 / 10%);
-  background: #fff;
-  box-shadow: inset 0 -1px rgb(0 0 0 / 5%);
-}
-
 .input::placeholder, .divider {
   color: rgb(0 0 0 / 25%);
 }
@@ -113,11 +97,6 @@
 
 .form[aria-busy="true"] .submit {
   cursor: wait;
-}
-
-.input:focus-visible {
-  outline: 2px solid rgb(77 0 255 / 5%);
-  outline-offset: -3px;
 }
 
 .error {

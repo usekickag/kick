@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ModelInfo } from "../../../../packages/core/src/model.ts";
-import { KickIcon, Popover, Rounded } from "@kick/ui";
+import { KickIcon, Popover, Rounded, TextField } from "@kick/ui";
 import { kickRequest, postJson } from "./api";
 import styles from "./kick.module.css";
 
@@ -68,13 +68,11 @@ export function ModelPicker({ model, visible, refresh }: { model: ModelInfo; vis
     </Rounded>
     <Popover id="kick-model-picker" open={open} fluid>
       <div className={styles.modelEntry}>
-        <Rounded>
-          <input ref={input} type="text" aria-label="Model ID" placeholder="Model ID..." autoComplete="off"
-            spellCheck={false} maxLength={200} disabled={busy} value={name} onChange={(event) => setName(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void save(); }
-            }} />
-        </Rounded>
+        <TextField ref={input} aria-label="Model ID" placeholder="Model ID..." autoComplete="off"
+          spellCheck={false} maxLength={200} disabled={busy} value={name} onChange={(event) => setName(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void save(); }
+          }} />
         <Rounded>
           <button type="button" className={styles.modelApply} aria-label="Apply model" disabled={busy || !name.trim()}
             onClick={() => void save()}><KickIcon name="sign-in-arrow" /></button>

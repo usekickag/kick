@@ -8,3 +8,5 @@ export { Popover } from "./popover";
 export type { PopoverProps } from "./popover";
 export { Rounded } from "./rounded";
 export type { RoundedProps } from "./rounded";
+export { TextField } from "./text-field";
+export type { TextFieldProps } from "./text-field";

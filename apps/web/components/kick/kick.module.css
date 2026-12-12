@@ -390,23 +390,9 @@
   width: 100%;
 }
 
-.modelEntry input, .modelApply {
+.modelApply {
   height: 41px;
   color: inherit;
-}
-
-.modelEntry input {
-  width: 100%;
-  min-width: 0;
-  padding: 10px 14px;
-  border: 1px dashed var(--frame-line);
-  background: var(--paper);
-  box-shadow: inset 0 -1px rgb(0 0 0 / 5%);
-  outline-color: rgb(77 0 255 / 5%);
-  outline-offset: -3px;
-}
-
-.modelApply {
   display: grid;
   place-items: center;
   padding: 0;

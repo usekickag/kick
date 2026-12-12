@@ -5,7 +5,7 @@ import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequest
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ActionButton, KickIcon, Rounded } from "@kick/ui";
+import { ActionButton, KickIcon, TextField } from "@kick/ui";
 import styles from "./sign-in.module.css";
 
 async function passkeyRequest<T>(action: string, credential?: unknown): Promise<T | undefined> {
@@ -154,12 +154,10 @@ export function SignIn({ accountName }: { accountName: string }) {
         {authenticated === false && <>
           <form method="post" action="/api/session" onSubmit={signIn} className={styles.form} aria-busy={busy}>
             <div className={styles.field} data-wrong-password={wrongPassword || undefined}>
-              <Rounded>
-                <input ref={passwordInput} aria-label="Browser password" name="password" type="password"
-                  autoComplete="current-password" placeholder="Password..." required maxLength={1024}
-                  disabled={busy} aria-invalid={wrongPassword || undefined} className={styles.input}
-                  onChange={() => setWrongPassword(false)} />
-              </Rounded>
+              <TextField ref={passwordInput} aria-label="Browser password" name="password" type="password"
+                autoComplete="current-password" placeholder="Password..." required maxLength={1024}
+                disabled={busy} aria-invalid={wrongPassword || undefined} className={styles.input}
+                onChange={() => setWrongPassword(false)} />
               <span className={styles.wrongPassword} aria-hidden="true">Wrong Password</span>
               <span className={styles.screenReaderOnly} role="status">{wrongPassword && "Wrong Password"}</span>
             </div>
