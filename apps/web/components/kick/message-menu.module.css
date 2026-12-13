@@ -119,7 +119,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .menu {
-    animation: menu-in var(--menu-motion);
+    animation: menu-in var(--menu-motion) both;
   }
 
   .badges > span {

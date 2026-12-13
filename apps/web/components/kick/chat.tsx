@@ -115,7 +115,6 @@ export function KickChat() {
 
   function chooseAction(action: MessageAction) {
     if (!menuMessage || !menu) return;
-    dismissMenu();
     setActionError("");
     if (menu.keyboard || action === "Delete") menu.target.focus({ preventScroll: true });
     if (action === "Delete") setDeleteSeq(menuMessage.seq);
@@ -352,7 +351,8 @@ export function KickChat() {
           </div>}
         </div>
       </div>
-      {menu && menuMessage && <MessageMenu anchor={menu} message={menuMessage} dismiss={dismissMenu} choose={chooseAction} />}
+      {menu && menuMessage && <MessageMenu key={menu.openedAt} anchor={menu} message={menuMessage}
+        dismiss={dismissMenu} choose={chooseAction} />}
       {deleteSeq !== null && <WarningDialog onCancel={() => setDeleteSeq(null)} onConfirm={() => {
         const message = snapshot?.messages.find(item => item.seq === deleteSeq);
         setDeleteSeq(null);

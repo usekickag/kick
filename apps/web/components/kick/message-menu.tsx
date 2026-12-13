@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { KickIcon, Rounded } from "@kick/ui";
 import { reactions } from "../../../../packages/core/src/reactions.ts";
@@ -9,7 +9,7 @@ import type { SnapshotMessage } from "../../../../packages/core/src/chat.ts";
 import { MessageContent } from "./message-content";
 import styles from "./message-menu.module.css";
 
-export type MenuAnchor = { seq: number; x: number; y: number; target: HTMLElement; keyboard?: boolean };
+export type MenuAnchor = { seq: number; x: number; y: number; target: HTMLElement; openedAt: number; keyboard?: boolean };
 export type MessageAction = Reaction | "Copy" | "Delete";
 
 const names = { "❤️": "Heart", "👍": "Thumbs up", "👎": "Thumbs down", "✅": "Check mark" };
@@ -39,11 +39,11 @@ export const MessageItem = memo(function MessageItem({ seq, text, role, enter, s
   useEffect(() => cancel, []);
   function press(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType !== "touch" || !event.isPrimary) return;
-    const { clientX: x, clientY: y, currentTarget: target } = event;
+    const { clientX: x, clientY: y, currentTarget: target, timeStamp: openedAt } = event;
     cancel();
     hold.current = { x, y, timer: window.setTimeout(() => {
       hold.current = null;
-      show({ seq, x, y, target });
+      show({ seq, x, y, target, openedAt });
     }, 500) };
   }
   // biome-ignore lint/a11y/noNoninteractiveTabindex: Shift+F10 must also work on plain text messages without links.
@@ -56,24 +56,48 @@ export const MessageItem = memo(function MessageItem({ seq, text, role, enter, s
     onContextMenu={event => {
       event.preventDefault();
       cancel();
-      show({ seq, x: event.clientX, y: event.clientY, target: event.currentTarget });
+      show({ seq, x: event.clientX, y: event.clientY, target: event.currentTarget, openedAt: event.timeStamp });
     }}
     onKeyDown={event => {
       if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
       event.preventDefault();
       const rect = event.currentTarget.getBoundingClientRect();
-      show({ seq, x: role === "user" ? rect.right : rect.left, y: rect.bottom, target: event.currentTarget, keyboard: true });
+      show({ seq, x: role === "user" ? rect.right : rect.left, y: rect.bottom,
+        target: event.currentTarget, openedAt: event.timeStamp, keyboard: true });
     }}>
     <MessageContent text={text} formatted={role === "assistant"} enter={enter}
       badge={(mine || kick) && <Badges mine={mine} kick={kick} />} />
   </article>;
 });
 
-export function MessageMenu({ anchor, message, dismiss, choose }: {
+export function MessageMenu({ anchor, message, dismiss: unmount, choose }: {
   anchor: MenuAnchor; message: SnapshotMessage; dismiss: () => void; choose: (action: MessageAction) => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const user = message.role === "user";
+  const dismiss = useCallback(() => {
+    const element = menu.current;
+    if (!element || element.inert) return;
+    element.inert = true;
+    const [slide] = element.getAnimations();
+    if (!slide || !slide.currentTime) {
+      unmount();
+      return;
+    }
+    // Reverse from the current frame. A new menu may replace this one mid-exit.
+    slide.reverse();
+    const finish = () => {
+      if (menu.current === element) unmount();
+    };
+    void slide.finished.then(finish, finish);
+  }, [unmount]);
+
+  function select(action: MessageAction) {
+    if (menu.current?.inert) return;
+    dismiss();
+    choose(action);
+  }
+
   useLayoutEffect(() => {
     const element = menu.current!;
     const { offsetWidth: width, offsetHeight: height } = element;
@@ -130,7 +154,7 @@ export function MessageMenu({ anchor, message, dismiss, choose }: {
       <div className={styles.reactions}>
         {reactions.map(emoji => <Rounded key={emoji}>
           <button type="button" role="menuitemcheckbox" tabIndex={-1} aria-checked={message.user_reaction === emoji}
-            aria-label={names[emoji]} onClick={() => choose(emoji)}>{emoji}</button>
+            aria-label={names[emoji]} onClick={() => select(emoji)}>{emoji}</button>
         </Rounded>)}
       </div>
     </Rounded>
@@ -141,7 +165,7 @@ export function MessageMenu({ anchor, message, dismiss, choose }: {
           const enabled = label === "Copy" || label === "Delete";
           return <Rounded radius={10} key={label}>
             <button type="button" role="menuitem" tabIndex={-1} disabled={!enabled}
-              onClick={() => enabled && choose(label)}>
+              onClick={() => enabled && select(label)}>
               <KickIcon name={icon} />{label}
             </button>
           </Rounded>;
