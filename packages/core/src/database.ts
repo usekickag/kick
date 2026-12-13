@@ -5,6 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
 
 const schema = `
+CREATE TABLE IF NOT EXISTS provider_keys (
+  preset TEXT PRIMARY KEY, encrypted TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS personal_profile (
+  field TEXT PRIMARY KEY, value TEXT NOT NULL
+) STRICT;
 CREATE TABLE IF NOT EXISTS model_selection (
   slot INTEGER PRIMARY KEY CHECK (slot = 1), source TEXT NOT NULL, name TEXT NOT NULL
 );
@@ -232,6 +238,9 @@ export class Db {
         ALTER TABLE schedules ADD COLUMN source_run_id TEXT REFERENCES runs(id);
         ALTER TABLE schedules ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
       `));
+    }
+    if (!this.raw.prepare("PRAGMA table_info(schedules)").all().some(column => column.name === "heartbeat_virtual")) {
+      this.raw.exec("ALTER TABLE schedules ADD COLUMN heartbeat_virtual INTEGER NOT NULL DEFAULT 0 CHECK (heartbeat_virtual IN (0,1))");
     }
     if (!this.raw.prepare("PRAGMA table_info(model_selection)").all().some((column) => column.name === "provider_id")) {
       this.raw.exec("ALTER TABLE model_selection ADD COLUMN provider_id TEXT NOT NULL DEFAULT 'default'");

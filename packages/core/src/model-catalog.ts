@@ -51,7 +51,7 @@ export function parseCatalog(payload: unknown, router: boolean): CatalogModel[] 
   return [...models.values()];
 }
 
-// One cache per configured worker. Never accept a destination or credentials from the browser.
+// Each provider connection owns a separate catalog cache, including after key changes.
 export function modelCatalog(baseURL: string, apiKey: string | undefined, router: boolean) {
   let cached: CatalogModel[] | undefined;
   let expires = 0;

@@ -34,6 +34,55 @@ async function start(db: Db) {
   };
 }
 
+test("profile edits are private, partial, and cannot change Kick's picture", async t => {
+  const db = new Db(":memory:");
+  const server = await start(db);
+  t.after(async () => { await server.close(); db.raw.close(); });
+  const url = server.url + "/profile";
+  const headers = { authorization: "Bearer " + apiToken, "content-type": "application/json" };
+  const patch = (body: object) => fetch(url, { method: "PATCH", headers, body: JSON.stringify(body) });
+  assert.equal((await fetch(url)).status, 401);
+  const initial = await (await fetch(url, { headers })).json();
+  assert.equal(initial.username, process.env.KICK_WEB_ACCOUNT_NAME?.trim() || "user");
+  assert.equal(initial.pronouns, "they/them");
+  assert.equal(initial.avatar, "");
+  assert.equal((await patch({ username: " Sage ", pronouns: "she/they" })).status, 200);
+  assert.equal((await patch({ interests: "Design", instructions: "Keep it short." })).status, 200);
+  assert.equal((await patch({ username: " ", pronouns: "he/him" })).status, 400);
+  assert.equal((await patch({ avatar: "data:image/svg+xml,<svg/>" })).status, 400);
+  assert.equal((await patch({ agentAvatar: "custom" })).status, 400);
+  assert.deepEqual(await (await fetch(url, { headers })).json(), {
+    ...initial, username: "Sage", pronouns: "she/they", interests: "Design", instructions: "Keep it short.",
+  });
+  assert.deepEqual(await (await fetch(url + "/name", { headers })).json(), { username: "Sage" });
+});
+
+test("the schedule API can toggle Virtual independently of heartbeat status", async t => {
+  const db = new Db(":memory:");
+  const server = await start(db);
+  t.after(async () => { await server.close(); db.raw.close(); });
+  const url = server.url + "/schedules";
+  const headers = { authorization: "Bearer " + apiToken, "content-type": "application/json" };
+  const create = () => fetch(url, { method: "POST", headers, body: JSON.stringify({
+    mode: "heartbeat", cadence: "interval", everyMinutes: 30, title: "Check in", prompt: "Check follow-ups",
+  }) });
+  const response = await create();
+  assert.equal(response.status, 201);
+  const { id, heartbeat_virtual } = await response.json() as { id: string; heartbeat_virtual: number };
+  assert.equal(heartbeat_virtual, 0);
+  assert.equal((await create()).status, 409);
+  const patch = (body: object) => fetch(url + "/" + id, { method: "PATCH", headers, body: JSON.stringify(body) });
+  assert.equal((await patch({ allowVirtual: "true" })).status, 400);
+  assert.equal((await patch({ status: "paused" })).status, 200);
+  for (const allowVirtual of [true, false]) {
+    const updated = await patch({ allowVirtual });
+    assert.equal(updated.status, 200);
+    const result = await updated.json() as { heartbeat_virtual: number; status: string };
+    assert.equal(result.heartbeat_virtual, Number(allowVirtual));
+    assert.equal(result.status, "paused");
+  }
+});
+
 test("the personal menu changes only the owner's reaction, stays silent and deletes the selected message", async t => {
   const db = new Db(":memory:");
   const server = await start(db);

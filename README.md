@@ -5,10 +5,14 @@ Kick is an open-source, self-hosted personal agent. The web app includes Persona
 ## Run locally
 
 1. Install Bun 1.4.5, Docker with the Compose plugin, and Rust 1.88 or later for the native Direct bridge.
-2. Run `bun run configure` to create a local `.env` with service tokens and a salted browser password hash. Save the generated browser password when setup displays it. Set your model settings in `.env`. On existing installs, rerun setup to add `KICK_BROWSER_TOKEN` for browser-only Direct access. Setup also migrates a legacy `KICK_WEB_PASSWORD` to a hash and preserves the password you sign in with.
+2. Run `bun run configure` to create a local `.env` with service tokens and a salted browser password hash. Save the generated browser password when setup displays it. On existing installs, rerun setup to add `KICK_BROWSER_TOKEN` for browser-only Direct access. Setup also migrates a legacy `KICK_WEB_PASSWORD` to a hash and preserves the password you sign in with.
 3. Run `bun run start` to start Kick, its Virtual desktop, and the native Direct bridge. Open `http://127.0.0.1:3000` and sign in with your browser password. The API health check is at `http://127.0.0.1:3000/api/kick/health`.
 
-Use `KICK_MODEL_PROVIDER=openai` with your model name and API key for OpenAI. For an OpenAI-compatible provider, set `KICK_MODEL_PROVIDER=compatible`, `KICK_MODEL_BASE_URL`, and `KICK_MODEL`. Set `KICK_MODEL_API_KEY` when the endpoint requires it. Choose a model with support for tool calling.
+4. Click your avatar and open **Providers & Models**. Choose **Add or replace API key**, pick a provider, save the key and select a model. Kick checks the model list and applies the change without restarting. Use localhost or HTTPS when entering credentials.
+
+Keys saved in Settings are encrypted in the worker database with a key derived from `KICK_API_TOKEN`. They override the first matching preset endpoint in the server configuration. Rotating that token requires re-entering the keys. Protect the database and back up the token separately.
+
+You can also configure models in `.env`. Use `KICK_MODEL_PROVIDER=openai` with your model name and API key for OpenAI. For an OpenAI-compatible provider, set `KICK_MODEL_PROVIDER=compatible`, `KICK_MODEL_BASE_URL`, and `KICK_MODEL`. Set `KICK_MODEL_API_KEY` when the endpoint requires it. Choose a model with support for tool calling.
 
 Click the model name in the composer to search by name or ID. The provider menu lists only configured connections. Each provider has its own credentials and model catalog. OpenRouter shows eligible models for your key under a single OpenRouter entry. Custom OpenAI-compatible endpoints also accept exact model IDs when discovery is unavailable.
 
@@ -30,7 +34,9 @@ Keep credentials in `.env`. Compose gives each service only the secret files it 
 
 Run `bun run configure --set-web-password` to enter and confirm your own browser password in a hidden terminal prompt. Run `bun run configure --reset-web-password` to generate one. Change the decorative username shown on the sign-in page with `bun run configure --set-username "yourname"`. Each Kick server has one user account. Run `bun run restart` to apply changes. This recreates the Compose web service or restarts the Windows UI preview when present.
 
-To set up passkeys locally, open `http://localhost:3000` and sign in with your password. Open **Account**, choose **Add Passkey**, and follow your browser’s prompt. Use **Use Passkey** on later visits to the same hostname. For remote sign-in, use an HTTPS domain configured with `KICK_WEB_ORIGIN`. Kick stores public credentials in the `kick_web_auth` Compose volume. Changing the password or API token revokes enrolled passkeys. Sign in with your password again to add a new one.
+Open **Settings → Authentication** to change your password. This requires the current password and signs out all browser sessions. The new salted hash lives in the web authentication database. Keep that database when moving or restoring Kick. If it is lost, the password configured on the server applies again. Setting a new password with the CLI and restarting overrides an in-app change.
+
+To set up passkeys locally, open `http://localhost:3000` and sign in with your password. Open **Settings → Authentication**, choose **Add Passkey**, and follow your browser’s prompt. Use **Use Passkey** on later visits to the same hostname. For remote sign-in, use an HTTPS domain configured with `KICK_WEB_ORIGIN`. Kick stores public credentials in the `kick_web_auth` Compose volume. Changing the password or API token revokes enrolled passkeys. Sign in with your password again to add a new one.
 
 The generated configuration points to an OpenAI-compatible endpoint at `http://host.docker.internal:11434/v1`. Run your local provider separately, and make sure it accepts requests from Docker. The SQLite database lives in the `kick_state` Compose volume. The Virtual workspace and Chromium profile live in `kick_virtual`. Stop the services with `docker compose down` when you want to keep those volumes.
 
@@ -91,13 +97,25 @@ Ask the same agent to list tasks, review recent checks, change instructions, pau
 
 The worker and host must be online, but the browser can be closed. **Every check can use paid model tokens**, including quiet checks. Background tasks cannot use Direct or create more tasks. Watches can search the web, inspect pages and read Virtual files. Reports and goals can also work in Virtual. A pause stops further steps, though a tool already running may finish.
 
-For the API, choose `mode` from `report` (default), `watch`, or `goal`. Set `notify` to `always`, `changes`, or `completion`. Limit runs with `maxRuns` or `until` (ISO timestamp with offset).
+For the API, choose `mode` from `report` (default), `watch`, `goal`, or `heartbeat`. Set `notify` to `always`, `changes`, or `completion`. Limit runs with `maxRuns` or `until` (ISO timestamp with offset).
 
 - Use `once` with `afterMinutes` for relative reminders.
 - Use `interval` with `everyMinutes` (minimum 1). The first check runs after one interval unless you set a delay such as `afterMinutes: 0` for an immediate start.
 - For `once`, `daily`, `weekdays`, or `weekly`, supply `time` (`HH:mm`) and optionally a start `date` (`YYYY-MM-DD`) and IANA `zone`. The start date selects the weekday for weekly schedules. Set `KICK_TIME_ZONE` to override the worker’s local zone (UTC in Compose).
 
 After downtime, chat tasks, interval loops, watches and goals catch up once. Calendar reports created through the API record missed checks and skip ahead. An interrupted run pauses its task for review to avoid repeating an action whose outcome is unknown.
+
+### Heartbeat
+
+Heartbeats are **off by default**. Ask Kick in chat to “enable my heartbeat” for a check every 30 minutes, or specify an interval and scope. For example, “Check in once an hour for deadlines or unresolved plans we discussed. Only tell me when I need to act.” Ask “What did your last heartbeat check?”, “Pause my heartbeat”, or “Resume my heartbeat every two hours” to manage it.
+
+Each agent can have one active or paused heartbeat. It reviews up to 12 recent messages, 8 saved memories, 12 active or paused tasks from that agent, and its previous checkpoint. It defers during conversation and for a minute afterward. It stays quiet by default and suppresses repeat alerts with the same change key. A watch is still the right choice for a specific page or condition.
+
+Each check can use up to three model calls, including quiet checks. It can take two tool actions before returning a result. Public searches use DuckDuckGo. Heartbeats cannot use Direct, start other tasks or run skills.
+
+Virtual access is a **separate toggle, off by default**. Tell Kick “Allow my heartbeat to use Virtual” or “Turn off Virtual for my heartbeat.” Enabling it makes the Virtual browser, files and shell available. Changing the toggle stops further steps of a pending check. An action already in progress may finish. The toggle persists when paused and does not change manual chat access.
+
+Through the API use `mode: "heartbeat"`, `cadence: "interval"`, `everyMinutes`, a title and a prompt. Notifications use `changes`. Set `allowVirtual` to a boolean on create or via `PATCH /schedules/:id`. Schedule records return `heartbeat_virtual` as 0 or 1.
 
 ### Agent conversations
 

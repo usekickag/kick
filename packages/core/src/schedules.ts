@@ -17,7 +17,8 @@ export const taskFields = z.object({
   zone: z.string().trim().min(1).max(100).optional(),
   afterMinutes: z.number().int().min(0).max(5_256_000).optional(),
   everyMinutes: z.number().int().min(1).max(525_600).optional(),
-  mode: z.enum(["report", "watch", "goal"]).optional(),
+  mode: z.enum(["report", "watch", "goal", "heartbeat"]).optional(),
+  allowVirtual: z.boolean().optional().describe("Heartbeat only. Enable Virtual only on the user's explicit request. Default off."),
   notify: z.enum(["always", "changes", "completion"]).optional(),
   maxRuns: z.number().int().positive().max(1_000_000).nullable().optional(),
   until: z.iso.datetime({ offset: true }).nullable().optional(),
@@ -31,6 +32,7 @@ export type Schedule = {
   skill_id: string | null;
   cadence: Fields["cadence"];
   mode: NonNullable<Fields["mode"]>;
+  heartbeat_virtual: number;
   notify: NonNullable<Fields["notify"]>;
   interval_minutes: number | null;
   max_runs: number | null;
@@ -92,6 +94,12 @@ function timing(input: Fields, now: number) {
 }
 
 export function newSchedule(db: Db, input: Fields & { skillId?: string; agentId?: string }, source?: Run) {
+  if (input.mode === "heartbeat") {
+    if (input.skillId) throw new HttpError(400, "Heartbeats cannot run skills.");
+    checkHeartbeat(input.cadence, input.notify);
+  } else if (input.allowVirtual !== undefined) {
+    throw new HttpError(400, "allowVirtual is only configurable for a heartbeat.");
+  }
   if (input.skillId) getSkill(db, input.skillId);
   const { zone, hour, minute, first } = timing(input, db.clock());
   const end = input.until ? Date.parse(input.until) : null;
@@ -100,15 +108,33 @@ export function newSchedule(db: Db, input: Fields & { skillId?: string; agentId?
     const id = randomUUID();
     const room = source?.conversation_id ?? agentConversation(db, input.agentId ?? personalAgentId).id;
     const mode = input.mode ?? "report";
+    if (mode === "heartbeat" && db.get(`SELECT 1 FROM schedules WHERE conversation_id = ?
+      AND mode = 'heartbeat' AND status IN ('active', 'paused')`, room)) {
+      throw new HttpError(409, "This agent already has a heartbeat. Update or resume it instead.");
+    }
     db.run(`INSERT INTO schedules(id, conversation_id, title, prompt, skill_id, cadence, zone,
-      hour, minute, next_at, status, created_at, mode, interval_minutes, notify, max_runs, end_at, source_run_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
+      hour, minute, next_at, status, created_at, mode, interval_minutes, notify, max_runs, end_at, source_run_id, heartbeat_virtual)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, room, input.title, input.prompt, input.skillId ?? null, input.cadence, zone,
       hour, minute, first, db.clock(), mode, input.everyMinutes ?? null,
-      input.notify ?? (mode === "report" ? "always" : "changes"), input.maxRuns ?? null, end, source?.id ?? null);
+      input.notify ?? (mode === "report" ? "always" : "changes"), input.maxRuns ?? null, end, source?.id ?? null,
+      Number(input.allowVirtual ?? false));
     db.event(room, source?.id ?? null, "schedule.created", { scheduleId: id });
     return getSchedule(db, id);
   });
+}
+
+function checkHeartbeat(cadence: Schedule["cadence"], notify?: Schedule["notify"]) {
+  if (cadence !== "interval" || (notify && notify !== "changes")) {
+    throw new HttpError(400, "Heartbeats use interval cadence and notify only on changes.");
+  }
+}
+
+// Give the conversation priority, including when a user returns during a check.
+export function heartbeatBusy(db: Db, room: string, heartbeat?: Run) {
+  return Boolean(db.get(`SELECT 1 FROM runs WHERE conversation_id = ? AND origin <> 'schedule'
+    AND (status IN ('queued','running','waiting') OR finished_at > ?
+      OR rowid > (SELECT rowid FROM runs WHERE id = ?)) LIMIT 1`, room, db.clock() - 60_000, heartbeat?.id ?? null));
 }
 
 export function getSchedule(db: Db, id: string) {
@@ -159,6 +185,12 @@ export function editSchedule(db: Db, id: string, patch: Partial<Fields> & { stat
     const status = patch.status ?? item.status;
     const now = db.clock();
     const cadence = patch.cadence ?? item.cadence;
+    if (patch.mode && patch.mode !== item.mode && (item.mode === "heartbeat" || patch.mode === "heartbeat")) {
+      throw new HttpError(400, "Create a separate task instead of changing the heartbeat mode.");
+    }
+    if (item.mode === "heartbeat") checkHeartbeat(cadence, patch.notify);
+    else if (patch.allowVirtual !== undefined) throw new HttpError(400, "allowVirtual is only configurable for a heartbeat.");
+    const heartbeatVirtual = Number(patch.allowVirtual ?? item.heartbeat_virtual);
     if (patch.everyMinutes !== undefined && cadence !== "interval") throw new HttpError(400, "Use interval cadence for everyMinutes.");
     const interval = cadence === "interval" ? patch.everyMinutes ?? item.interval_minutes ?? undefined : undefined;
     const end = patch.until === undefined ? item.end_at : patch.until ? Date.parse(patch.until) : null;
@@ -183,12 +215,12 @@ export function editSchedule(db: Db, id: string, patch: Partial<Fields> & { stat
       "SELECT 1 FROM occurrences WHERE schedule_id = ? AND due_at = ?", id, next,
     )) next++;
     if (status === "canceled") next = null;
-    if (status !== "active" || patch.prompt || patch.mode) stopPending(db, id);
+    if (status !== "active" || patch.prompt || patch.mode || heartbeatVirtual !== item.heartbeat_virtual) stopPending(db, id);
     db.run(`UPDATE schedules SET title=?, prompt=?, cadence=?, zone=?, hour=?, minute=?, next_at=?, status=?,
-      mode=?, interval_minutes=?, notify=?, max_runs=?, end_at=?, failures=0, last_key=? WHERE id=?`,
+      mode=?, interval_minutes=?, notify=?, max_runs=?, end_at=?, failures=0, last_key=?, heartbeat_virtual=? WHERE id=?`,
       patch.title ?? item.title, patch.prompt ?? item.prompt, cadence, zone, hour, minute, next, status,
       patch.mode ?? item.mode, interval ?? null, patch.notify ?? item.notify, max, end,
-      patch.prompt || patch.mode ? null : item.last_key, id);
+      patch.prompt || patch.mode ? null : item.last_key, heartbeatVirtual, id);
     db.event(item.conversation_id, null, "schedule.updated", { scheduleId: id, status });
     return getSchedule(db, id);
   });
@@ -226,6 +258,10 @@ export function dispatchDue(db: Db, recovered = false) {
         db.run("UPDATE schedules SET next_at = NULL, status = 'finished' WHERE id = ?", item.id);
         continue;
       }
+      if (item.mode === "heartbeat" && heartbeatBusy(db, item.conversation_id)) {
+        db.run("UPDATE schedules SET next_at = ? WHERE id = ?", now + 60_000, item.id);
+        continue;
+      }
       if (recovered && !item.source_run_id && item.mode === "report" && item.cadence !== "interval") {
         const next = skipMissed(db, item, time, now);
         db.run("UPDATE schedules SET next_at = ?, status = ? WHERE id = ?", next, next === null ? "finished" : "active", item.id);
@@ -258,6 +294,11 @@ export const taskResult = z.object({
   changeKey: z.string().trim().min(1).max(500).optional().describe("Stable value identifying the monitored state, without check timestamps."),
 });
 
+export const heartbeatResult = taskResult.extend({
+  outcome: z.enum(["quiet", "update"]),
+  checkpoint: z.string().trim().min(1).max(600),
+});
+
 export function finishTask(db: Db, run: Run, result: z.infer<typeof taskResult>) {
   db.transaction(() => {
     const task = taskForRun(db, run)!;
@@ -265,12 +306,22 @@ export function finishTask(db: Db, run: Run, result: z.infer<typeof taskResult>)
       setRunState(db, run, "stopped");
       return;
     }
+    const heartbeat = task.mode === "heartbeat";
+    if (heartbeat) {
+      heartbeatResult.parse(result);
+      if (result.outcome === "update" && !result.changeKey) throw new HttpError(502, "Heartbeat update missing a change key.");
+      if (heartbeatBusy(db, task.conversation_id, run)) {
+        setRunState(db, run, "stopped");
+        return;
+      }
+    }
     const { outcome, checkpoint, message, changeKey } = result;
     const blocked = outcome === "blocked";
     const last = lastCheck(db, task);
     const finished = outcome === "complete" || last;
     const status = blocked ? "paused" : finished ? "finished" : "active";
-    const key = changeKey ?? message ?? null;
+    // Quiet beats must not forget the last alert and send it again next time.
+    const key = heartbeat && outcome === "quiet" ? null : changeKey ?? message ?? null;
     const changed = key !== task.last_key;
     const notify = blocked || outcome === "complete" || (outcome === "update" &&
       (task.notify === "always" || (task.notify === "changes" && changed) || (task.notify === "completion" && last)));

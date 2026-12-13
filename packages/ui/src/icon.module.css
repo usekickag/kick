@@ -32,3 +32,13 @@
 .icon[data-icon="play"] { mask-image: url("./icons/play.svg"); }
 .icon[data-icon="sign-in-arrow"] { mask-image: url("./icons/sign-in-arrow.svg"); }
 .icon[data-icon="passkey"] { mask-image: url("./icons/passkey.svg"); }
+.icon[data-icon="profile-memory"] { mask-image: url("./icons/profile-memory.svg"); }
+.icon[data-icon="providers"] { mask-image: url("./icons/providers.svg"); }
+.icon[data-icon="integrations"] { mask-image: url("./icons/integrations.svg"); }
+.icon[data-icon="skills"] { mask-image: url("./icons/skills.svg"); }
+.icon[data-icon="automations"] { mask-image: url("./icons/automations.svg"); }
+.icon[data-icon="access"] { mask-image: url("./icons/access.svg"); }
+.icon[data-icon="usage"] { mask-image: url("./icons/usage.svg"); }
+.icon[data-icon="logout"] { mask-image: url("./icons/logout.svg"); }
+.icon[data-icon="close"] { mask-image: url("./icons/close.svg"); }
+.icon[data-icon="chevron-down"] { mask-image: url("./icons/chevron-down.svg"); }

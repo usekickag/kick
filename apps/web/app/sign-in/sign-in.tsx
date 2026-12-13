@@ -1,27 +1,11 @@
 "use client";
 
-import { browserSupportsWebAuthn, startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
+import { runPasskeyCeremony } from "../../lib/passkey-client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ActionButton, KickIcon, TextField } from "@kick/ui";
 import styles from "./sign-in.module.css";
-
-async function passkeyRequest<T>(action: string, credential?: unknown): Promise<T | undefined> {
-  const response = await fetch("/api/session/passkey", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action, response: credential }),
-  });
-  if (response.ok) return await response.json() as T;
-  const error = await response.json().catch(() => undefined) as { error?: string; signInUrl?: string } | undefined;
-  if (error?.signInUrl) {
-    window.location.assign(error.signInUrl);
-    return;
-  }
-  throw new Error(error?.error ?? "Kick couldn’t complete the passkey request. Try again.");
-}
 
 export function SignIn({ accountName }: { accountName: string }) {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
@@ -107,25 +91,12 @@ export function SignIn({ accountName }: { accountName: string }) {
     setError("");
     setNotice("");
     setWrongPassword(false);
-    if (!browserSupportsWebAuthn()) {
-      setError("Passkeys need a supported browser on localhost or HTTPS.");
-      return;
-    }
     setBusy(true);
     try {
-      if (register) {
-        const optionsJSON = await passkeyRequest<PublicKeyCredentialCreationOptionsJSON>("register-options");
-        if (!optionsJSON) return;
-        const credential = await startRegistration({ optionsJSON });
-        if (await passkeyRequest("register-verify", credential)) setNotice("Passkey added.");
-      } else {
-        const optionsJSON = await passkeyRequest<PublicKeyCredentialRequestOptionsJSON>("login-options");
-        if (!optionsJSON) return;
-        const credential = await startAuthentication({ optionsJSON });
-        if (await passkeyRequest("login-verify", credential)) window.location.replace("/");
-      }
+      if (!await runPasskeyCeremony(register)) return;
+      if (register) setNotice("Passkey added.");
+      else window.location.replace("/");
     } catch (issue) {
-      if (issue instanceof Error && ["NotAllowedError", "AbortError"].includes(issue.name)) return;
       setError(issue instanceof Error ? issue.message : "Kick couldn’t complete the passkey request. Try again.");
     } finally {
       setBusy(false);

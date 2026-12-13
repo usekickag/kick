@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { agentConversation, claimRun, createTeamAgent, personalConversation, recoverRuns, snapshot, submit } from "../src/chat.ts";
+import { agentConversation, claimRun, createTeamAgent, personalConversation, recoverRuns, setRunState, snapshot, submit } from "../src/chat.ts";
 import { Db } from "../src/database.ts";
+import { saveMemory } from "../src/knowledge.ts";
 import type { ModelDriver } from "../src/model.ts";
 import { Runner } from "../src/runner.ts";
 import { dispatchDue, editSchedule, finishTask, getSchedule, newSchedule, scheduleHistory, setSchedule } from "../src/schedules.ts";
@@ -27,6 +28,161 @@ async function tick(runner: Runner) {
   for (let i = 0; runner.active.size && i < 100; i++) await sleep(5);
   assert.equal(runner.active.size, 0);
 }
+
+test("heartbeat opts in through chat, uses local context, and remembers an alert across quiet beats", async t => {
+  let now = start;
+  const db = new Db(":memory:", () => now);
+  t.after(() => db.raw.close());
+  const room = personalConversation(db).id;
+  const other = createTeamAgent(db, "Scout");
+  saveMemory(db, "Train trip on Friday");
+  saveMemory(db, "Other agent memory", { agentId: other.id });
+  newSchedule(db, { ...monitor, title: "Other agent watch", agentId: other.id, afterMinutes: 1440 });
+  newSchedule(db, { ...monitor, title: "Daily price check", afterMinutes: 1440 });
+  let beats = 0;
+  const runner = new Runner(db, async ({ messages, tools, system }) => {
+    if (tools.manage_task) {
+      assert.match(system, /Heartbeat is opt-in/);
+      if (messages.at(-1)?.role === "tool") return { text: "On.", messages: [], calls: [] };
+      return tool("manage_task", { action: "create", mode: "heartbeat" });
+    }
+    beats++;
+    assert.deepEqual(Object.keys(tools).sort(), ["task_result", "web_search"]);
+    assert.match(system, /autonomous heartbeat/);
+    assert.match(system, /Train trip on Friday/);
+    const data = String(messages[0].content);
+    assert.match(data, /Daily price check/);
+    assert.match(data, /Enable my heartbeat/);
+    assert.doesNotMatch(system + data, /Other agent/);
+    if (beats === 2) {
+      assert.match(data, /checked platform/);
+      return tool("task_result", { outcome: "quiet", checkpoint: "nothing else", changeKey: "unrelated" });
+    }
+    return tool("task_result", {
+      outcome: "update", message: "Platform 5.", checkpoint: "checked platform", changeKey: "platform-5",
+    });
+  }, virtual);
+  await tick(runner);
+  assert.equal(beats, 0);
+  assert.equal(db.get("SELECT 1 FROM schedules WHERE mode='heartbeat'"), undefined);
+  submit(db, room, { id: randomUUID(), mode: "steer", text: "Enable my heartbeat" });
+  await tick(runner);
+  const id = db.get<{ id: string }>("SELECT id FROM schedules WHERE mode='heartbeat'")!.id;
+  const task = getSchedule(db, id);
+  assert.equal(task.interval_minutes, 30);
+  assert.equal(task.notify, "changes");
+  assert.equal(task.next_at, now + 30 * 60_000);
+  for (let i = 0; i < 3; i++) {
+    now += 30 * 60_000;
+    await tick(runner);
+  }
+  assert.equal(beats, 3);
+  assert.equal(getSchedule(db, id).failures, 0);
+  assert.equal(getSchedule(db, id).last_key, "platform-5");
+  assert.equal(scheduleHistory(db, id).length, 3);
+  assert.deepEqual(snapshot(db, room).messages.map(m => m.text), ["Enable my heartbeat", "On.", "Platform 5."]);
+});
+
+test("heartbeat allows two public lookups then requires a quiet decision or update", async t => {
+  const db = new Db(":memory:", () => start);
+  t.after(() => db.raw.close());
+  const job = newSchedule(db, { ...monitor, mode: "heartbeat", afterMinutes: 0 });
+  const fetchMock = t.mock.method(globalThis, "fetch", async () =>
+    new Response('<div class="no-results">No results found</div>'));
+  let calls = 0;
+  const runner = new Runner(db, async ({ tools }) => {
+    calls++;
+    if (calls < 3) return tool("web_search", { query: "heartbeat fixture " + calls });
+    assert.deepEqual(Object.keys(tools), ["task_result"]);
+    return tool("task_result", { outcome: "quiet", checkpoint: "No new facts." });
+  }, virtual);
+  await tick(runner);
+  assert.equal(fetchMock.mock.callCount(), 2);
+  assert.equal(calls, 3);
+  assert.equal(getSchedule(db, job.id).checkpoint, "No new facts.");
+  assert.equal(snapshot(db, job.conversation_id).messages.length, 0);
+});
+
+test("Virtual is a per-heartbeat opt-in and revoking it blocks the next tool call", async t => {
+  let now = start;
+  const db = new Db(":memory:", () => now);
+  t.after(() => db.raw.close());
+  const room = personalConversation(db).id;
+  submit(db, room, { id: randomUUID(), mode: "steer", text: "Enable my heartbeat" });
+  const manual = claimRun(db)!;
+  const created = manage(db, manual, { action: "create", mode: "heartbeat" }) as { id: string; allowVirtual: boolean };
+  assert.equal(created.allowVirtual, false);
+  const id = created.id;
+  manage(db, manual, { action: "pause", id });
+  manage(db, manual, { action: "update", id, allowVirtual: true });
+  assert.equal(getSchedule(db, id).status, "paused");
+  assert.equal(getSchedule(db, id).heartbeat_virtual, 1);
+  manage(db, manual, { action: "resume", id });
+  setRunState(db, manual, "completed");
+  now += 30 * 60_000;
+  dispatchDue(db);
+  const beat = claimRun(db)!;
+  const client = new VirtualClient("http://unused", "");
+  const calls = t.mock.method(client, "execute", async () => ["fixture"]);
+  const check = () => executeTool({ db, run: beat, virtual: client, signal: signal(), name: "virtual",
+    input: { action: "list" }, id: "sample", publish() {} });
+  assert.equal(definitions(db, beat, false).virtual, undefined);
+  assert.ok(definitions(db, beat).virtual);
+  assert.equal(definitions(db, beat).direct_shell, undefined);
+  assert.deepEqual((await check()).value, ["fixture"]);
+  editSchedule(db, id, { allowVirtual: false });
+  assert.equal(definitions(db, beat).virtual, undefined);
+  await assert.rejects(check(), /cannot access Virtual/);
+  assert.equal(calls.mock.callCount(), 1);
+  assert.equal(getSchedule(db, id).status, "active");
+  assert.equal(getSchedule(db, id).heartbeat_virtual, 0);
+  assert.equal(db.get<{ stop_requested: number }>("SELECT stop_requested FROM runs WHERE id = ?", beat.id)?.stop_requested, 1);
+  assert.throws(() => newSchedule(db, { ...monitor, allowVirtual: true }), /only configurable for a heartbeat/);
+});
+
+test("heartbeat defers to chat, honors pause and cancellation, and denies computer access by default", async t => {
+  let now = start;
+  const db = new Db(":memory:", () => now);
+  t.after(() => db.raw.close());
+  const input = { ...monitor, mode: "heartbeat", afterMinutes: 0 } as const;
+  const job = newSchedule(db, input);
+  const room = job.conversation_id;
+  const send = () => submit(db, room, { id: randomUUID(), mode: "steer", text: "hello" });
+  send();
+  const manual = claimRun(db)!;
+  dispatchDue(db);
+  assert.equal(scheduleHistory(db, job.id).length, 0);
+  assert.equal(getSchedule(db, job.id).next_at, now + 60_000);
+  manage(db, manual, { action: "pause", id: job.id });
+  assert.throws(() => newSchedule(db, input), /already has a heartbeat/);
+  assert.throws(() => editSchedule(db, job.id, { mode: "goal" }), /separate task/);
+  assert.throws(() => editSchedule(db, job.id, { notify: "always" }), /only on changes/);
+  now += 60_000;
+  dispatchDue(db);
+  assert.equal(claimRun(db), undefined);
+  manage(db, manual, { action: "resume", id: job.id, everyMinutes: 15 });
+  assert.equal(getSchedule(db, job.id).interval_minutes, 15);
+  setRunState(db, manual, "completed");
+  now += 15 * 60_000;
+  dispatchDue(db);
+  const beat = claimRun(db)!;
+  assert.deepEqual(Object.keys(definitions(db, beat, true)).sort(), ["task_result", "web_search"]);
+  for (const name of ["virtual", "direct_shell", "manage_task", "send_message"]) {
+    await assert.rejects(executeTool({ db, run: beat, virtual, signal: signal(), name,
+      input: { action: "read", path: "notes" }, id: "sample", publish() {} }), /unavailable|cannot access/);
+  }
+  send();
+  const returned = claimRun(db)!;
+  setRunState(db, returned, "completed");
+  now += 90_000;
+  finishTask(db, beat, { outcome: "update", checkpoint: "late", changeKey: "late", message: "Stale" });
+  assert.equal(getSchedule(db, job.id).last_key, null);
+  assert.deepEqual(snapshot(db, room).messages.map(m => m.text), ["hello", "hello"]);
+  send();
+  manage(db, claimRun(db)!, { action: "cancel", id: job.id });
+  assert.equal(getSchedule(db, job.id).status, "canceled");
+  assert.ok(newSchedule(db, input).id);
+});
 
 test("chat-created monitoring runs without a browser, coalesces downtime and suppresses duplicate alerts", async t => {
   let now = start;

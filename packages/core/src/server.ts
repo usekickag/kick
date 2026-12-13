@@ -20,7 +20,8 @@ import { errorResponse, hasBearer, HttpError, readBody, readJson, requireBearer,
 import { getSkill, saveMemory, saveSkill } from "./knowledge.ts";
 import type { ModelInfo, ModelSelection } from "./model.ts";
 import { effortLevels, modelId } from "./model-catalog.ts";
-import { providerId } from "./model-providers.ts";
+import { keyInput, providerId, providerPresets } from "./model-providers.ts";
+import { profilePatch, readProfile, updateProfile } from "./profile.ts";
 import { reactions } from "./reactions.ts";
 import { addToProject, createProject, project, projectMembers, setOrchestrator } from "./projects.ts";
 import { editSchedule, newSchedule, scheduleHistory, taskFields } from "./schedules.ts";
@@ -186,8 +187,33 @@ export function app({ db, virtual, apiToken, bridgeToken, browserToken = secret(
     } else {
       requireBearer(req, apiToken);
     }
+    if (area === "profile" && !key && method === "GET") {
+      send(res, 200, readProfile(db, true));
+      return;
+    }
+    if (area === "profile" && key === "name" && !action && method === "GET") {
+      send(res, 200, { username: readProfile(db).username });
+      return;
+    }
+    if (area === "profile" && !key && method === "PATCH") {
+      const changes = await input(req, profilePatch);
+      updateProfile(db, changes);
+      send(res, 200, { ok: true });
+      return;
+    }
     if (area === "providers" && !key && method === "GET") {
       send(res, 200, models?.providers ?? []);
+      return;
+    }
+    if (area === "providers" && !key && method === "POST") {
+      if (!models) throw new HttpError(409, "Model selection is unavailable.");
+      const provider = await models.saveKey(await input(req, keyInput));
+      db.event(personalConversation(db).id, null, "model.changed", models.info());
+      send(res, 200, provider);
+      return;
+    }
+    if (area === "model" && !key && method === "GET") {
+      send(res, 200, { model: models?.info() ?? model ?? null, providers: models?.providers ?? [], presets: providerPresets });
       return;
     }
     if (area === "models" && !key && method === "GET") {

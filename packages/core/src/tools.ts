@@ -8,9 +8,10 @@ import type { Db } from "./database.ts";
 import { availableGrant, queueHostCommand } from "./direct.ts";
 import { HttpError } from "./http.ts";
 import type { TurnImages } from "./image-attachments.ts";
+import type { ToolDefinition } from "./model.ts";
 import { orchestratedProject, peerAgents } from "./projects.ts";
 import { reactions } from "./reactions.ts";
-import { taskForRun, taskResult } from "./schedules.ts";
+import { heartbeatResult, taskForRun, taskResult } from "./schedules.ts";
 import { manage, manageTask } from "./tasks.ts";
 import { searchWeb, webSearchInput } from "./web-search.ts";
 
@@ -80,7 +81,7 @@ const delegationInput = z.object({
   assignments: z.array(z.object({ agentId: peerId, task: workText })).min(1).max(8),
 });
 
-export function definitions(db: Db, run: Run, virtualAvailable = true) {
+export function definitions(db: Db, run: Run, virtualAvailable = true): Record<string, ToolDefinition> {
   const messaging = {
     ...(run.origin === "manual" && {
       react_to_message: {
@@ -88,7 +89,7 @@ export function definitions(db: Db, run: Run, virtualAvailable = true) {
         inputSchema: reactionInput,
       },
       manage_task: {
-        description: "Manage this agent’s durable reminders, recurring reports, change monitors and ongoing goals. List before editing.",
+        description: "Manage this agent’s durable reminders, recurring reports, change monitors, goals and opt-in heartbeat. List before editing.",
         inputSchema: manageTask,
       },
       stay_silent: {
@@ -112,12 +113,21 @@ export function definitions(db: Db, run: Run, virtualAvailable = true) {
     },
   } : messaging;
   if (run.origin === "schedule") {
-    const watch = taskForRun(db, run)?.mode === "watch";
+    const task = taskForRun(db, run);
+    const computer = "virtual" in available ? available.virtual : undefined;
+    if (task?.mode === "heartbeat") return {
+      web_search: messaging.web_search,
+      ...(task.heartbeat_virtual && computer ? { virtual: computer } : {}),
+      task_result: {
+        description: "Save a brief checkpoint. Stay quiet unless there is a new actionable update with message and changeKey.",
+        inputSchema: heartbeatResult,
+      },
+    };
     return {
       web_search: messaging.web_search,
-      ...("virtual" in available && available.virtual ? { virtual: {
-        ...available.virtual,
-        ...(watch && {
+      ...(computer ? { virtual: {
+        ...computer,
+        ...(task?.mode === "watch" && {
           description: "Inspect Virtual files and web pages with list, read, navigate or page only.",
           inputSchema: virtualToolInput.pick({ path: true, url: true }).extend({
             action: z.enum(["list", "read", "navigate", "page"]),
@@ -243,9 +253,14 @@ export async function executeTool(context: {
   }
   if (name === "virtual") {
     const action = virtualInput.parse(input);
-    if (run.origin === "schedule" && taskForRun(db, run)?.mode === "watch"
-      && !["list", "read", "navigate", "page"].includes(action.action)) {
-      throw new HttpError(403, "Monitors may only inspect files and pages.");
+    if (run.origin === "schedule") {
+      const task = taskForRun(db, run);
+      if (!task || task.status !== "active" || (task.mode === "heartbeat" && (!task.heartbeat_virtual || !virtual.toolsAvailable))) {
+        throw new HttpError(403, "This task cannot access Virtual.");
+      }
+      if (task.mode === "watch" && !["list", "read", "navigate", "page"].includes(action.action)) {
+        throw new HttpError(403, "Monitors may only inspect files and pages.");
+      }
     }
     if (action.action === "read" && context.images?.messages.has(action.path)) {
       await context.images.attach(action.path, virtual, signal);

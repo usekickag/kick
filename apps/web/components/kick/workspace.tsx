@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { KickIcon, Rounded } from "@kick/ui";
+import { SettingsButton } from "./settings";
 import styles from "./kick.module.css";
 
 const tabs = [
@@ -115,9 +116,7 @@ export function Workspace({ children }: { children?: ReactNode }) {
                 </Rounded>
               ))}
             </div>
-            <Rounded>
-              <Link href="/sign-in" className={styles.profile} aria-label="Account" />
-            </Rounded>
+            <SettingsButton />
           </nav>
         </Rounded>
       </div>

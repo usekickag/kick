@@ -10,6 +10,46 @@ import { parseCatalog } from "../src/model-catalog.ts";
 import { app } from "../src/server.ts";
 import { VirtualClient } from "../src/tools.ts";
 
+test("saved keys are encrypted, tied to fixed providers and reloaded without stale catalogs", async t => {
+  const db = new Db(":memory:");
+  const env = {
+    KICK_API_TOKEN: "key-storage-test-token-123456", KICK_API_TOKEN_FILE: "",
+    KICK_MODEL_PROVIDER: "compatible", KICK_MODEL_BASE_URL: "https://openrouter.ai/api/v1",
+    KICK_MODEL: "fixture", KICK_MODEL_PROVIDERS: "[]", KICK_MODEL_PROVIDERS_FILE: "",
+    KICK_MODEL_API_KEY: "fixture-initial", KICK_MODEL_API_KEY_FILE: "", KICK_MODEL_IDS: "",
+  };
+  const before = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  t.after(() => {
+    db.raw.close();
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const mock = t.mock.method(globalThis, "fetch", async (input: unknown, init?: RequestInit) => {
+    assert.equal(init?.redirect, "error");
+    const header = new Headers(init.headers).get("authorization");
+    if (String(input) === "https://openrouter.ai/api/v1/key") {
+      return new Response(null, { status: header === "Bearer rejected-key" ? 401 : 200 });
+    }
+    assert.equal(String(input), "https://openrouter.ai/api/v1/models");
+    const id = header === "Bearer fixture-new" ? "updated" : "original";
+    return Response.json({ data: [{ id }] });
+  });
+  const models = modelSelection(db);
+  assert.equal((await models.catalog())[0].id, "original");
+  const info = await models.saveKey({ preset: "openrouter", apiKey: "fixture-new" });
+  assert.equal(info.id, "default");
+  assert.equal(models.providers.length, 1);
+  assert.equal((await models.catalog())[0].id, "updated");
+  await assert.rejects(models.saveKey({ preset: "openrouter", apiKey: "rejected-key" }), /verify this OpenRouter key/);
+  const stored = JSON.stringify(db.all("SELECT * FROM provider_keys"));
+  assert.doesNotMatch(stored + JSON.stringify(models.providers), /fixture-new|rejected-key/);
+  assert.equal((await modelSelection(db).catalog())[0].id, "updated");
+  assert.equal(mock.mock.callCount(), 5);
+});
+
 test("the model API requires authentication and enforces the key's catalog and effort choices", async () => {
   const db = new Db(":memory:");
   const apiToken = "model-api-fixture-token-12345";
@@ -22,6 +62,7 @@ test("the model API requires authentication and enforces the key's catalog and e
     db, apiToken, bridgeToken: "another-fixture-token-12345", browserToken: "",
     virtual: new VirtualClient("http://unused", "", false),
     models: {
+      saveKey: async () => { throw new Error("Unexpected provider change"); },
       providers: [{ id: "default", title: "OpenRouter", icon: "openrouter", manual: false }],
       info: () => ({ name: "original", provider: "compatible", providerId: "default", router: true }),
       catalog: async () => models.map(model => ({ ...model, efforts: [...model.efforts] })),
@@ -37,6 +78,10 @@ test("the model API requires authentication and enforces the key's catalog and e
     const base = "http://127.0.0.1:" + address.port;
     assert.equal((await fetch(base + "/models")).status, 401);
     assert.equal((await fetch(base + "/providers")).status, 401);
+    assert.equal((await fetch(base + "/providers", { method: "POST" })).status, 401);
+    assert.equal((await fetch(base + "/providers", { method: "POST", headers,
+      body: JSON.stringify({ preset: "openai", apiKey: "key", baseURL: "https://example.com" }),
+    })).status, 400);
     assert.deepEqual(await (await fetch(base + "/providers", { headers })).json(),
       [{ id: "default", title: "OpenRouter", icon: "openrouter", manual: false }]);
     assert.equal((await fetch(base + "/model", {

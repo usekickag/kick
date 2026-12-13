@@ -29,6 +29,7 @@ services:
       target: worker
     environment:
       KICK_WORKER_BIND: 0.0.0.0
+      KICK_WEB_ACCOUNT_NAME: ${KICK_WEB_ACCOUNT_NAME:-}
       KICK_DATABASE: /kick-data/kick.db
       KICK_VIRTUAL_URL: http://virtual:4312
       KICK_API_TOKEN_FILE: /run/secrets/kick_api_token
@@ -38,7 +39,7 @@ services:
       KICK_MODEL_PROVIDER: ${KICK_MODEL_PROVIDER:-compatible}
       KICK_TIME_ZONE: ${KICK_TIME_ZONE:-UTC}
       KICK_MODEL_BASE_URL: ${KICK_MODEL_BASE_URL:-}
-      KICK_MODEL: ${KICK_MODEL:?Set KICK_MODEL in .env}
+      KICK_MODEL: ${KICK_MODEL:-}
       KICK_MODEL_API_KEY_FILE: /run/secrets/kick_model_api_key
       KICK_MODEL_PROVIDERS_FILE: /run/secrets/kick_model_providers
       KICK_MODEL_PROVIDER_TITLE: ${KICK_MODEL_PROVIDER_TITLE:-}

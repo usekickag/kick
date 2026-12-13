@@ -363,7 +363,8 @@ export function KickChat() {
           <div className={styles.controls} data-hidden={!controlsVisible || undefined} inert={!controlsVisible}>
             <div className={styles.options}>
               {chatId && <ComputerMode key={chatId} chatId={chatId} controlsVisible={controlsVisible} />}
-              {snapshot?.model && <ModelPicker model={snapshot.model} connections={snapshot.providers}
+              {snapshot?.model && <ModelPicker key={snapshot.providers.map(provider => provider.revision).join()}
+                model={snapshot.model} connections={snapshot.providers}
                 visible={controlsVisible} onSaved={modelSaved} />}
             </div>
             <Rounded>

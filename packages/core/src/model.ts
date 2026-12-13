@@ -10,7 +10,7 @@ import type { Db } from "./database.ts";
 import { HttpError } from "./http.ts";
 import type { CatalogModel, Effort } from "./model-catalog.ts";
 
-type ToolDefinition = { description: string; inputSchema: ZodType };
+export type ToolDefinition = { description: string; inputSchema: ZodType };
 export type ModelCall = { toolCallId: string; toolName: string; input: unknown };
 export type ModelStep = {
   text: string;
@@ -89,6 +89,7 @@ function createDriver(connection: Provider, name: string | undefined, effort?: E
 export type ModelInfo = { name: string; provider: string; providerId: string; router?: boolean; effort?: Effort };
 export type ModelSelection = {
   providers: ProviderInfo[];
+  saveKey: ReturnType<typeof configuredProviders>["saveKey"];
   info(): ModelInfo;
   catalog(providerId?: string): Promise<CatalogModel[]>;
   select(name: string, effort?: Effort, providerId?: string): ModelInfo;
@@ -96,20 +97,20 @@ export type ModelSelection = {
 };
 
 export function modelSelection(db: Db, fallback?: { info: ModelInfo; driver: ModelDriver }): ModelSelection {
-  const providers = configuredProviders();
+  const providers = configuredProviders(db);
   const defaultName = process.env.KICK_MODEL?.trim() || "";
-  const sources = new Map(providers.list.map(({ id }) => {
+  function source(id: string) {
     const { type, baseURL } = providers.get(id);
     // Keep the original fingerprint for existing single-provider installations.
-    return [id, createHash("sha256").update(JSON.stringify([
+    return createHash("sha256").update(JSON.stringify([
       type, id === "default" && type === "openai" ? null : baseURL, defaultName,
-    ])).digest("hex")];
-  }));
+    ])).digest("hex");
+  }
   function selected(): ModelInfo {
     const row = db.get<{ provider_id: string; name: string; effort: Effort | null; source: string }>(
       "SELECT provider_id, name, effort, source FROM model_selection WHERE slot = 1",
     );
-    const saved = row && sources.get(row.provider_id) === row.source ? row : undefined;
+    const saved = row && providers.list.some(p => p.id === row.provider_id) && source(row.provider_id) === row.source ? row : undefined;
     const providerId = saved?.provider_id ?? "default";
     const { type, router } = providers.get(providerId);
     return {
@@ -126,11 +127,13 @@ export function modelSelection(db: Db, fallback?: { info: ModelInfo; driver: Mod
     return model;
   }
 
-  const current = selected();
-  if (current.name || !fallback) driverFor(current);
-
   return {
-    providers: providers.list,
+    get providers() { return providers.list; },
+    async saveKey(input) {
+      const info = await providers.saveKey(input);
+      cached = undefined;
+      return info;
+    },
     catalog: (id = selected().providerId) => providers.get(id).catalog(),
     info() {
       const info = selected();
@@ -138,14 +141,19 @@ export function modelSelection(db: Db, fallback?: { info: ModelInfo; driver: Mod
     },
     driver() {
       const info = selected();
-      return !info.name && fallback ? fallback.driver : driverFor(info);
+      if (!info.name && fallback) return fallback.driver;
+      if (!info.name) throw new HttpError(409, "Choose a model in Settings under Providers & Models.");
+      if ((info.router || info.provider === "openai") && !providers.get(info.providerId).apiKey) {
+        throw new HttpError(409, "Add a provider key in Settings under Providers & Models.");
+      }
+      return driverFor(info);
     },
     select(name, effort, providerId = selected().providerId) {
       try { driverFor({ name, effort, providerId }); }
       catch (error) { throw new HttpError(409, error instanceof Error ? error.message : "Kick’s model provider is unavailable."); }
       db.run(`INSERT INTO model_selection (slot, source, provider_id, name, effort) VALUES (1, ?, ?, ?, ?)
         ON CONFLICT(slot) DO UPDATE SET source = excluded.source, provider_id = excluded.provider_id,
-        name = excluded.name, effort = excluded.effort`, sources.get(providerId)!, providerId, name, effort ?? null);
+        name = excluded.name, effort = excluded.effort`, source(providerId), providerId, name, effort ?? null);
       return selected();
     },
   };
