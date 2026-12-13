@@ -100,16 +100,21 @@ jobs:
             echo "Checking $service"
             docker compose exec -T "$service" sh < docker/check-debian.sh
           done
+      - name: Free build cache for Grype's database and image extraction
+        run: docker buildx prune --force
       - name: Install Grype
         id: grype
         uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
       - name: Scan the tested service images
         env:
           GRYPE: ${{ steps.grype.outputs.cmd }}
+          TMPDIR: ${{ runner.temp }}
         run: |
           failed=0
           for service in web worker virtual; do
-            image=$(docker compose images --quiet "$service")
+            container=$(docker compose ps --quiet "$service")
+            test -n "$container"
+            image=$(docker inspect --format '{{.Image}}' "$container")
             test -n "$image"
             echo "::group::Scanning $service ($image)"
             "$GRYPE" "docker:$image" --only-fixed --fail-on high || failed=1

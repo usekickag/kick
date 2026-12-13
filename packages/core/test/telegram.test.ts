@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import test from "node:test";
-import { addMessage, claimRun, personalConversation, snapshot, submit } from "../src/chat.ts";
+import { addMessage, claimRun, personalConversation, setRunState, snapshot, submit } from "../src/chat.ts";
 import { Db } from "../src/database.ts";
 import { availableGrant, claimCommand, getCommandResult, hello, newGrant, queueHostCommand } from "../src/direct.ts";
 import { saveMemory } from "../src/knowledge.ts";
 import type { ModelDriver } from "../src/model.ts";
 import { Runner } from "../src/runner.ts";
+import { dispatchDue, finishTask, newSchedule } from "../src/schedules.ts";
 import { TelegramChannel } from "../src/telegram.ts";
 import type { TelegramApi } from "../src/telegram-api.ts";
 import { VirtualClient } from "../src/tools.ts";
@@ -30,6 +31,31 @@ function fixture(model: ModelDriver, clock = Date.now) {
   const channel = new TelegramChannel(db, model, { token: "123:fixture", owner }, api);
   return { db, calls, channel };
 }
+
+test("Telegram watches only send changes to the requesting thread", async t => {
+  let now = Date.now();
+  const { db, calls, channel } = fixture(async () => ({ text: "", calls: [], messages: [] }), () => now);
+  t.after(() => db.raw.close());
+  await channel.handle({ update_id: 1, message: {
+    chat: privateChat, from: { id: owner }, message_thread_id: 17, message_id: 12, text: "Check hourly",
+  } });
+  const source = claimRun(db)!;
+  newSchedule(db, { title: "Check", prompt: "Check stock", cadence: "interval", everyMinutes: 60, mode: "watch" }, source);
+  setRunState(db, source, "completed");
+  now += 3_600_000;
+  dispatchDue(db);
+  finishTask(db, claimRun(db)!, { outcome: "quiet", checkpoint: "None" });
+  await channel.flush();
+  assert.equal(calls.length, 0);
+  now += 3_600_000;
+  dispatchDue(db);
+  finishTask(db, claimRun(db)!, { outcome: "update", checkpoint: "Available", message: "Back in stock!" });
+  await channel.flush();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].fields.message_thread_id, 17);
+  assert.equal(calls[0].fields.chat_id, owner);
+  assert.match(JSON.stringify(calls[0].fields), /Back in stock!/);
+});
 
 async function drain(channel: TelegramChannel, count: number) {
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -167,6 +193,43 @@ test("Telegram private topics route Kick steering, rich replies, and draft stop 
   assert.equal(calls[1].fields.message_thread_id, 17);
   assert.deepEqual(calls[1].fields.rich_message, { markdown: "A **formatted** report.", skip_entity_detection: true });
   db.raw.close();
+});
+
+test("a request for silence covers the next message across web and Telegram exactly once", async t => {
+  let modelCalls = 0;
+  const model: ModelDriver = async ({ messages }) => {
+    modelCalls++;
+    await channel.flush();
+    if (modelCalls === 1) return {
+      text: "", messages: [], calls: [{ toolCallId: "quiet", toolName: "stay_silent", input: { includeNext: true } }],
+    };
+    assert.equal(messages.at(-1)?.content, "Now answer normally");
+    return { text: "Ready.", messages: [], calls: [] };
+  };
+  const { db, calls, channel } = fixture(model);
+  t.after(() => db.raw.close());
+  const room = personalConversation(db).id;
+  const telegram = (id: number, text: string) => channel.handle({
+    update_id: id, message: { chat: privateChat, from: { id: owner }, message_id: id, text },
+  });
+  const runTurn = async () => {
+    const run = claimRun(db)!;
+    await new Runner(db, model, new VirtualClient("http://unused", "", false), channel.draftFor.bind(channel))
+      .perform(run, AbortSignal.timeout(2000));
+    assert.equal(db.get<{ status: string }>("SELECT status FROM runs WHERE id = ?", run.id)?.status, "completed");
+    await channel.flush();
+  };
+  await telegram(1, "I'll send a message. Stay silent on it.");
+  await runTurn();
+  submit(db, room, { id: randomUUID(), text: "This is the message", mode: "steer" });
+  await runTurn();
+  assert.equal(modelCalls, 1);
+  assert.equal(snapshot(db, room).messages.length, 2);
+  assert.equal(calls.length, 0);
+  await telegram(2, "Now answer normally");
+  await runTurn();
+  assert.equal(modelCalls, 2);
+  assert.deepEqual(calls.map(call => call.method), ["sendRichMessage"]);
 });
 
 test("Telegram steers the active browser run and delivers only replies after its first message", async () => {

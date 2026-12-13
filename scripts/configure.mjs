@@ -126,7 +126,7 @@ if (missing.length) {
 
 if (current === undefined) {
   writeFileSync(envFile, next, { flag: "wx", mode: 0o600 });
-  console.log("Created .env. Set KICK_MODEL and configure your provider before starting Kick.");
+  console.log("Created .env. Choose a provider and model in Settings after starting Kick, or configure them in .env.");
 } else if (current !== next) {
   const temp = new URL(`../.env.${randomBytes(8).toString("hex")}.tmp`, import.meta.url);
   writeFileSync(temp, next, { flag: "wx", mode: 0o600 });

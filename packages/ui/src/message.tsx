@@ -9,13 +9,15 @@ export type MessageBubbleProps = {
   tone?: "agent" | "user";
   enter?: boolean;
   formatted?: boolean;
+  accessory?: ReactNode;
 };
 
-export function MessageBubble({ children, tone = "agent", enter, formatted }: MessageBubbleProps) {
+export function MessageBubble({ children, tone = "agent", enter, formatted, accessory }: MessageBubbleProps) {
   return <div className={styles.bubblePosition} data-enter={enter || undefined} data-tone={tone}>
     <Rounded radius={21}>{formatted
       ? <div className={`${styles.bubble} ${styles.markdown}`}>{children}</div>
       : <p className={styles.bubble}>{children}</p>}</Rounded>
+    {accessory}
   </div>;
 }
 
