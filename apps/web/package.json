@@ -14,7 +14,7 @@
     "@scritto/react": "^0.1.0",
     "@simplewebauthn/browser": "14",
     "@simplewebauthn/server": "14",
-    "@speed-highlight/core": "^1.2.24",
+    "@speed-highlight/core": "^2.2.3",
     "next": "^16.5.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
