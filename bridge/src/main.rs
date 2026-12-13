@@ -94,7 +94,7 @@ impl Connection {
         let body = serde_json::to_vec(&body)?;
         let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
         let mut nonce = [0; 16];
-        getrandom::getrandom(&mut nonce).map_err(|error| std::io::Error::other(error.to_string()))?;
+        getrandom::fill(&mut nonce).map_err(|error| std::io::Error::other(error.to_string()))?;
         let nonce = URL_SAFE_NO_PAD.encode(nonce);
         let prefix = format!("kick-bridge-v1 request\n{route}\n{timestamp}\n{nonce}\n");
         let tag = URL_SAFE_NO_PAD.encode(message_mac(&self.token, &prefix, &body).finalize().into_bytes());
@@ -392,5 +392,5 @@ mod tests {
     }
 }
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
