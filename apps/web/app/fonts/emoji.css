@@ -1,0 +1,23 @@
+/* Locally hosted Noto 3D derivatives. License: /fonts/noto-3d-LICENSE.txt */
+@font-face {
+  font-family: "Kick Color Reactions";
+  src: url("./kick-reactions.woff2") format("woff2");
+  font-display: swap;
+  size-adjust: 85%;
+}
+
+@font-face {
+  font-family: "Kick Color Emoji";
+  src: url("./kick-emoji.woff2") format("woff2");
+  font-display: swap;
+  size-adjust: 85%;
+  /* Keycap emoji need their base characters. Funnel Sans handles plain digits first. */
+  unicode-range: U+0023, U+002A, U+0030-0039, U+00A9, U+00AE,
+    U+200D, U+203C, U+2049, U+20E3, U+2122, U+2139, U+2194-21AA,
+    U+231A-23FF, U+24C2, U+25AA-27FF, U+2934-2935, U+2B05-2B55, U+3030, U+303D,
+    U+3297, U+3299, U+FE0F, U+1F000-1FAFF, U+E0020-E007F;
+}
+
+:root {
+  --kick-font: "Funnel Sans Variable", "Kick Color Emoji", system-ui, sans-serif;
+}

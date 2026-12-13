@@ -8,7 +8,7 @@ import type { ModelMessage } from "ai";
 import { Db } from "../src/database.ts";
 import {
   addMessage, agentConversation, claimRun, createTeamAgent, history, personalConversation,
-  recoverRuns, searchMessages, setRunState, snapshot, submit,
+  react, recoverRuns, searchMessages, setRunState, snapshot, submit, takeGuidance,
 } from "../src/chat.ts";
 import { availableGrant, claimCommand, getCommandResult, hello, newGrant, queueHostCommand, reportCommand, tickDirect } from "../src/direct.ts";
 import { explicitMemory, memoryContext, saveMemory, saveSkill } from "../src/knowledge.ts";
@@ -40,6 +40,34 @@ test("explicit memories can be reused, edited, and removed", () => {
   db.run("DELETE FROM memory WHERE id = ?", entry!.id);
   assert.deepEqual(memoryContext(db), []);
   db.raw.close();
+});
+
+test("seen receipts use first pickup time and wait for each steering message to be applied", t => {
+  let now = 1000;
+  const db = new Db(":memory:", () => now);
+  t.after(() => db.raw.close());
+  const room = personalConversation(db).id;
+  const receipts = () => snapshot(db, room).messages.map(message => message.seen_at);
+  submit(db, room, { id: randomUUID(), text: "Hello", mode: "steer" });
+  assert.deepEqual(receipts(), [null]);
+  now = 2000;
+  const run = claimRun(db)!;
+  assert.deepEqual(receipts(), [2000]);
+  addMessage(db, run, "assistant", "question", "Which one?");
+  setRunState(db, run, "waiting");
+  submit(db, room, { id: randomUUID(), text: "The first", mode: "steer" });
+  now = 3000;
+  setRunState(db, run, "running");
+  assert.deepEqual(receipts(), [2000, null, null]);
+  now = 4000;
+  takeGuidance(db, run);
+  submit(db, room, { id: randomUUID(), text: "Also the second", mode: "steer" });
+  assert.deepEqual(receipts(), [2000, null, 4000, null]);
+  now = 5000;
+  takeGuidance(db, run);
+  setRunState(db, run, "completed");
+  assert.deepEqual(receipts(), [2000, null, 4000, 5000]);
+  assert.equal(snapshot(db, room).messages[1].created_at, 2000);
 });
 
 test("a queued follow-up is the current prompt after the earlier run finishes", () => {
@@ -108,6 +136,46 @@ test("steering supersedes unstarted tool calls and preserves separate assistant 
   db.raw.close();
 });
 
+test("Kick can react as its whole reply and sees user feedback without triggering another turn", async t => {
+  const db = new Db(":memory:");
+  t.after(() => db.raw.close());
+  const room = personalConversation(db).id;
+  const input = (text: string) => submit(db, room, { id: randomUUID(), text, mode: "steer" });
+  input("Acknowledge this with a check mark");
+  let calls = 0;
+  const runner = new Runner(db, async ({ system, tools }) => {
+    calls++;
+    assert.ok(tools.react_to_message);
+    if (calls === 1) return {
+      text: "This must stay hidden.", messages: [],
+      calls: [{ toolName: "react_to_message", toolCallId: "check", input: { reaction: "✅", only: true } }],
+    };
+    assert.match(system, /"user_reaction":"👍"/);
+    assert.match(system, /"agent_reaction":"✅"/);
+    return { text: "Got it.", messages: [], calls: [] };
+  }, new VirtualClient("http://unused", "", false));
+  const run = claimRun(db)!;
+  await runner.perform(run, AbortSignal.timeout(3000));
+  const chat = snapshot(db, room);
+  assert.equal(chat.messages.length, 1);
+  assert.equal(chat.messages[0].agent_reaction, "✅");
+  assert.equal(db.get<{ status: string }>("SELECT status FROM runs WHERE id = ?", run.id)?.status, "completed");
+  react(db, room, chat.messages[0].seq, "user", "👍");
+  runner.tick();
+  assert.equal(calls, 1);
+  assert.equal(snapshot(db, room).messages.length, 1);
+  // Feedback on an older message still reaches the model outside the recent message window.
+  for (let i = 0; i < 10; i++) {
+    input("Later message " + i);
+    setRunState(db, claimRun(db)!, "completed");
+  }
+  react(db, room, chat.messages[0].seq, "user", "👍");
+  input("What feedback did I leave?");
+  await runner.perform(claimRun(db)!, AbortSignal.timeout(3000));
+  assert.equal(snapshot(db, room).messages.at(-1)?.text, "Got it.");
+  assert.equal(calls, 2);
+});
+
 test("Kick sends distinct chat bubbles in order without repeating one as the final result", async () => {
   const db = new Db(":memory:");
   try {
@@ -142,6 +210,55 @@ test("Kick sends distinct chat bubbles in order without repeating one as the fin
   } finally {
     db.raw.close();
   }
+});
+
+test("intentional silence completes without a bubble, while an empty model reply still fails", async t => {
+  const db = new Db(":memory:");
+  t.after(() => db.raw.close());
+  const room = personalConversation(db).id;
+  const virtual = new VirtualClient("http://unused", "", false);
+  const perform = async (text: string, model: ModelDriver) => {
+    submit(db, room, { id: randomUUID(), text, mode: "steer" });
+    const run = claimRun(db)!;
+    await new Runner(db, model, virtual).perform(run, AbortSignal.timeout(2000));
+    return db.get<{ status: string; error: string | null }>("SELECT status, error FROM runs WHERE id = ?", run.id)!;
+  };
+  const silent = await perform("Please don't reply to this.", async ({ tools, system }) => {
+    assert.ok(tools.stay_silent);
+    assert.match(system, /stay_silent/);
+    return { text: "Unwanted acknowledgement", messages: [], calls: [
+      { toolCallId: "first", toolName: "send_message", input: { kind: "message", text: "okay" } },
+      { toolCallId: "quiet", toolName: "stay_silent", input: {} },
+    ] };
+  });
+  assert.equal(silent.status, "completed");
+  assert.equal(silent.error, null);
+  assert.equal(snapshot(db, room).messages.length, 1);
+  const empty = await perform("Are you there?", async ({ messages }) => {
+    assert.equal(messages.at(-1)?.content, "Are you there?");
+    return { text: "", calls: [], messages: [] };
+  });
+  assert.equal(empty.status, "failed");
+  assert.match(empty.error!, /empty response/);
+});
+
+test("new guidance supersedes an in-flight silence request", async t => {
+  const db = new Db(":memory:");
+  t.after(() => db.raw.close());
+  const room = personalConversation(db).id;
+  submit(db, room, { id: randomUUID(), text: "Don't reply", mode: "steer" });
+  const run = claimRun(db)!;
+  let step = 0;
+  await new Runner(db, async ({ messages }) => {
+    if (++step === 1) {
+      submit(db, room, { id: randomUUID(), text: "Actually, reply now", mode: "steer" });
+      return { text: "", calls: [{ toolCallId: "quiet", toolName: "stay_silent", input: {} }], messages: [] };
+    }
+    assert.match(String(messages.at(-1)?.content), /Actually, reply now/);
+    return { text: "I'm here.", calls: [], messages: [] };
+  }, new VirtualClient("http://unused", "", false)).perform(run, AbortSignal.timeout(2000));
+  assert.equal(step, 2);
+  assert.equal(db.get<{ text: string }>("SELECT text FROM messages WHERE role = 'assistant'")?.text, "I'm here.");
 });
 
 test("Kick sees Direct become available after a grant and a reply", async () => {
