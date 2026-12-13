@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   if (action === "register-options" || action === "login-options") {
     const enrolled = passkeyIds(account);
     if (action === "login-options" && enrolled.length === 0) {
-      return sessionJson({ error: "Sign in with your password first, then open Account and choose Add Passkey." }, 409);
+      return sessionJson({ error: "Sign in with your password first, then choose Add Passkey in Settings under Authentication." }, 409);
     }
     const options = action === "register-options"
       ? await generateRegistrationOptions({
