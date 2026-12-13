@@ -7,6 +7,7 @@ import { Slider } from "./slider";
 import ui from "./model-picker.module.css";
 
 export const labels: Record<Effort, string> = {
+  off: "Off", on: "On",
   none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max",
 };
 
@@ -18,6 +19,7 @@ type Props = {
 };
 
 export function EffortSlider({ levels, effort, busy, save }: Props) {
+  const toggle = levels.includes("on");
   const choices = effort ? levels : [undefined, ...levels];
   const last = choices.length - 1;
   const [preview, setPreview] = useState<number>();
@@ -55,11 +57,11 @@ export function EffortSlider({ levels, effort, busy, save }: Props) {
   }
 
   return <div className={ui.effort}>
-    <div>Effort · <Scritto value={label} respectMotionPreference /></div>
+    <div>{toggle ? "Reasoning" : "Effort"} · <Scritto value={label} respectMotionPreference /></div>
     <Slider marks={choices.map(level => level ?? "default")} position={position / sliderMax}
       adjusting={pointer.current !== null} dragging={pointer.current !== null}>
       <input type="range" min={0} max={sliderMax} step={1} value={Math.round(raw.current ?? position)}
-        aria-label="Reasoning effort" aria-disabled={busy} aria-valuetext={label}
+        aria-label={toggle ? "Reasoning" : "Reasoning effort"} aria-disabled={busy} aria-valuetext={label}
         onPointerDown={event => {
           if (busy || !event.isPrimary || event.button !== 0) { event.preventDefault(); return; }
           pointer.current = event.pointerId;

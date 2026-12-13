@@ -1,0 +1,335 @@
+.trigger, .dialog :where(.row, .close, .picture, .edit) {
+  appearance: none;
+  padding: 0;
+  border: none;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.trigger {
+  flex: 0 0 39px;
+  width: 39px;
+  height: 39px;
+}
+
+.avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dialog {
+  width: 752px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: none;
+  margin: auto;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  filter: drop-shadow(0 1px var(--line));
+  overscroll-behavior: contain;
+}
+
+.dialog::backdrop {
+  background: rgb(255 255 255 / 80%);
+  opacity: inherit;
+}
+
+.panel {
+  display: grid;
+  position: relative;
+  grid-template-columns: 242px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: min(611px, 100dvh - 24px);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--frame-line);
+}
+
+.sidebar, .content {
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px;
+  box-shadow: inset -1px 0 var(--frame-line);
+}
+
+.sidebar h2 {
+  margin: 0;
+  font: inherit;
+}
+
+.sidebar .row, .presets .row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  position: relative;
+  isolation: isolate;
+  gap: 4px;
+  height: 35px;
+  padding: 0 10px;
+  white-space: nowrap;
+  transition: background-color var(--menu-motion);
+}
+
+.row:last-child {
+  margin-top: auto;
+}
+
+.row:hover, .dialog .close:hover {
+  background-color: var(--surface);
+}
+
+.row[aria-pressed]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--surface-wash), var(--surface);
+  background-blend-mode: soft-light;
+  box-shadow: inset 0 0 0 1px var(--line), inset 0 -2px 3.4px rgb(255 255 255 / 50%);
+  opacity: 0;
+  transition: opacity var(--menu-motion);
+}
+
+.row[aria-pressed="true"]::before {
+  opacity: 1;
+}
+
+.dialog .close {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 26px;
+  height: 26px;
+  background: var(--line);
+  transition: background-color var(--menu-motion);
+}
+
+.close [data-icon] {
+  width: 16px;
+  height: 16px;
+}
+
+.content {
+  position: relative;
+  padding: 36px 20px 20px;
+}
+
+.page {
+  transition: opacity var(--menu-motion), visibility var(--menu-motion);
+}
+
+.page[inert] {
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.group h3 {
+  font: inherit;
+  font-size: 20px;
+  line-height: 25px;
+  margin: 0 0 4px 4px;
+}
+
+.hint {
+  padding-inline: 4px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.hint a {
+  color: inherit;
+}
+
+.presets, .actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 5px;
+}
+
+.presets .row {
+  margin: 0;
+}
+
+.presets [data-icon] {
+  background: currentColor;
+  mask-size: 14px;
+}
+
+.content [role="alert"] {
+  display: block;
+  margin-top: 10px;
+  color: #da5400;
+}
+
+.profile, .profile section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.profile section {
+  gap: 5px;
+}
+
+.heading, .identity, .names {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.heading {
+  gap: 10px;
+  padding-inline: 4px;
+  margin-bottom: 5px;
+  font-size: 20px;
+  line-height: 25px;
+}
+
+.picture {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+
+.dim {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: white;
+  background-color: rgb(0 0 0 / 40%);
+  opacity: 0;
+  transition: opacity var(--menu-motion);
+}
+
+.picture:is(:active, :focus-visible, [data-picking]) .dim {
+  opacity: 1;
+}
+
+.identity {
+  gap: 4px;
+}
+
+.names span {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.names input {
+  field-sizing: content;
+  min-width: 2ch;
+  max-width: 100%;
+  height: 25px;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  background: transparent;
+  padding: 0;
+  outline: none;
+  color: inherit;
+  transition: border-color var(--menu-motion), color var(--menu-motion);
+}
+
+.names .secondary, .identity .edit {
+  color: rgb(0 0 0 / 25%);
+}
+
+.names input:focus {
+  color: inherit;
+  border-color: var(--accent-strong);
+}
+
+.identity .edit {
+  display: grid;
+  transition: color var(--menu-motion);
+}
+
+.identity .edit:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  color: inherit;
+}
+
+.profile .longField, .profile .placeholder {
+  width: 100%;
+  color: inherit;
+  background: var(--paper);
+  padding: 10px 14px;
+  border: 1px dashed var(--frame-line);
+  box-shadow: inset 0 -1px var(--line);
+}
+
+.profile .longField {
+  height: 97px;
+  resize: none;
+  scrollbar-width: thin;
+}
+
+.longField:focus-visible {
+  outline: 2px solid rgb(77 0 255 / 10%);
+  outline-offset: -3px;
+}
+
+.profile ::placeholder {
+  opacity: 1;
+  color: rgb(0 0 0 / 25%);
+}
+
+.profile .placeholder {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 41px;
+  cursor: default;
+  opacity: 1;
+}
+
+@media (max-width: 640px) {
+  .panel { grid-template-columns: 59px minmax(0, 1fr); }
+  .sidebar { padding: 15px 10px; }
+  .sidebar h2, .row span:not([data-icon]) { display: none; }
+  .content { padding: 40px 10px 15px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog[open] {
+    animation: enter 180ms cubic-bezier(0.337, 0.723, 0.064, 1) both;
+  }
+  .avatar, .profile, .names, .content [role="alert"] {
+    animation: fade var(--menu-motion) both;
+  }
+}
+
+@keyframes enter {
+  from { opacity: 0; transform: scale(1.1); }
+}
+
+@keyframes fade {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog *, .dialog *::before { transition: none; }
+}

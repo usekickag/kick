@@ -6,7 +6,7 @@ import test from "node:test";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { Db } from "../src/database.ts";
 import { app } from "../src/server.ts";
-import { claimRun, personalConversation, submit } from "../src/chat.ts";
+import { agentConversation, claimRun, createTeamAgent, personalConversation, react, searchMessages, setRunState, snapshot, submit } from "../src/chat.ts";
 import { availableGrant, claimCommand, directStatus, getCommandResult, hello, newGrant, queueHostCommand, tickDirect } from "../src/direct.ts";
 import { definitions, VirtualClient } from "../src/tools.ts";
 
@@ -33,6 +33,92 @@ async function start(db: Db) {
     },
   };
 }
+
+test("profile edits are private, partial, and cannot change Kick's picture", async t => {
+  const db = new Db(":memory:");
+  const server = await start(db);
+  t.after(async () => { await server.close(); db.raw.close(); });
+  const url = server.url + "/profile";
+  const headers = { authorization: "Bearer " + apiToken, "content-type": "application/json" };
+  const patch = (body: object) => fetch(url, { method: "PATCH", headers, body: JSON.stringify(body) });
+  assert.equal((await fetch(url)).status, 401);
+  const initial = await (await fetch(url, { headers })).json();
+  assert.equal(initial.username, process.env.KICK_WEB_ACCOUNT_NAME?.trim() || "user");
+  assert.equal(initial.pronouns, "they/them");
+  assert.equal(initial.avatar, "");
+  assert.equal((await patch({ username: " Sage ", pronouns: "she/they" })).status, 200);
+  assert.equal((await patch({ interests: "Design", instructions: "Keep it short." })).status, 200);
+  assert.equal((await patch({ username: " ", pronouns: "he/him" })).status, 400);
+  assert.equal((await patch({ avatar: "data:image/svg+xml,<svg/>" })).status, 400);
+  assert.equal((await patch({ agentAvatar: "custom" })).status, 400);
+  assert.deepEqual(await (await fetch(url, { headers })).json(), {
+    ...initial, username: "Sage", pronouns: "she/they", interests: "Design", instructions: "Keep it short.",
+  });
+  assert.deepEqual(await (await fetch(url + "/name", { headers })).json(), { username: "Sage" });
+});
+
+test("the schedule API can toggle Virtual independently of heartbeat status", async t => {
+  const db = new Db(":memory:");
+  const server = await start(db);
+  t.after(async () => { await server.close(); db.raw.close(); });
+  const url = server.url + "/schedules";
+  const headers = { authorization: "Bearer " + apiToken, "content-type": "application/json" };
+  const create = () => fetch(url, { method: "POST", headers, body: JSON.stringify({
+    mode: "heartbeat", cadence: "interval", everyMinutes: 30, title: "Check in", prompt: "Check follow-ups",
+  }) });
+  const response = await create();
+  assert.equal(response.status, 201);
+  const { id, heartbeat_virtual } = await response.json() as { id: string; heartbeat_virtual: number };
+  assert.equal(heartbeat_virtual, 0);
+  assert.equal((await create()).status, 409);
+  const patch = (body: object) => fetch(url + "/" + id, { method: "PATCH", headers, body: JSON.stringify(body) });
+  assert.equal((await patch({ allowVirtual: "true" })).status, 400);
+  assert.equal((await patch({ status: "paused" })).status, 200);
+  for (const allowVirtual of [true, false]) {
+    const updated = await patch({ allowVirtual });
+    assert.equal(updated.status, 200);
+    const result = await updated.json() as { heartbeat_virtual: number; status: string };
+    assert.equal(result.heartbeat_virtual, Number(allowVirtual));
+    assert.equal(result.status, "paused");
+  }
+});
+
+test("the personal menu changes only the owner's reaction, stays silent and deletes the selected message", async t => {
+  const db = new Db(":memory:");
+  const server = await start(db);
+  t.after(async () => { await server.close(); db.raw.close(); });
+  const room = personalConversation(db).id;
+  const other = agentConversation(db, createTeamAgent(db, "Scout").id).id;
+  for (const chat of [room, other]) submit(db, chat, { id: randomUUID(), mode: "steer", text: "specificword" });
+  const run = claimRun(db)!;
+  const message = () => snapshot(db, room).messages[0];
+  const seq = message().seq;
+  const url = server.url + "/personal/messages/";
+  const change = (target: number, body?: object) => fetch(url + target, {
+    method: body ? "PATCH" : "DELETE", headers: { authorization: "Bearer " + apiToken, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  assert.equal((await fetch(url + seq, { method: "DELETE" })).status, 401);
+  assert.equal((await change(seq)).status, 409);
+  setRunState(db, run, "completed");
+  assert.equal((await change(snapshot(db, other).messages[0].seq, { reaction: "👍" })).status, 404);
+  assert.equal((await change(seq, { reaction: "👀" })).status, 400);
+  assert.equal((await change(seq, { reaction: "❤️", actor: "agent" })).status, 400);
+  react(db, room, seq, "agent", "✅");
+  for (const reaction of ["❤️", "👍", null]) {
+    assert.equal((await change(seq, { reaction })).status, 200);
+    assert.equal(message().user_reaction, reaction);
+    assert.equal(message().agent_reaction, "✅");
+  }
+  assert.equal(snapshot(db, room).runs.length, 1);
+  assert.equal(snapshot(db, room).messages.length, 1);
+  assert.equal(searchMessages(db, "specificword", room).length, 1);
+  assert.equal((await change(seq)).status, 200);
+  assert.equal(searchMessages(db, "specificword", room).length, 0);
+  assert.equal(snapshot(db, room).messages.length, 0);
+  assert.equal(db.get("SELECT * FROM message_reactions WHERE message_seq = ?", seq), undefined);
+  assert.equal((await change(seq, { reaction: "👍" })).status, 404);
+});
 
 test("API rejects unauthenticated writes and streams ordered events", async () => {
   const db = new Db(":memory:");
