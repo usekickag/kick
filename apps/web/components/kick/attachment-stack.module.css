@@ -90,6 +90,10 @@
   transition: top var(--motion);
 }
 
+.draft .strip {
+  transform-origin: calc(var(--origin) + var(--preview) / 2) center;
+}
+
 .draft[data-open] .strip {
   top: -52px;
 }

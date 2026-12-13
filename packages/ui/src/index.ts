@@ -1,5 +1,6 @@
 export { ActionButton } from "./action-button";
 export type { ActionButtonProps } from "./action-button";
+export { animateButtonPress } from "./button-motion";
 export { KickIcon } from "./icon";
 export type { KickIconName } from "./icon";
 export { MarkdownTable, MessageBubble, RetryButton } from "./message";
@@ -10,3 +11,5 @@ export { Rounded } from "./rounded";
 export type { RoundedProps } from "./rounded";
 export { TextField } from "./text-field";
 export type { TextFieldProps } from "./text-field";
+export { WarningDialog } from "./warning-dialog";
+export type { WarningDialogProps } from "./warning-dialog";

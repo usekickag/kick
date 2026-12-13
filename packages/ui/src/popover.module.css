@@ -3,13 +3,18 @@
   bottom: calc(100% + 10px);
   left: var(--popover-left, 0);
   z-index: 1;
-  transition: opacity var(--composer-motion, 110ms) ease-in, visibility var(--composer-motion, 110ms);
+  --open-motion: var(--menu-motion, 160ms cubic-bezier(0.337, 0.723, 0.064, 1));
+  transition: opacity var(--open-motion), transform var(--open-motion);
 }
 
 .pickerPosition:not([data-open]) {
   visibility: hidden;
   opacity: 0;
+  transform: translateY(10px);
   pointer-events: none;
+  /* Mirror the entrance curve in time and keep the panel visible through the last frame. */
+  --close-motion: 160ms cubic-bezier(0.936, 0, 0.663, 0.277);
+  transition: opacity var(--close-motion), transform var(--close-motion), visibility var(--close-motion);
 }
 
 .picker {
@@ -34,7 +39,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pickerPosition {
+  .pickerPosition, .pickerPosition:not([data-open]) {
     transition: none;
   }
 }

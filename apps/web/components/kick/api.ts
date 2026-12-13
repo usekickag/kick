@@ -1,11 +1,11 @@
-import type { AgentChat, Message, Run } from "../../../../packages/core/src/chat.ts";
+import type { AgentChat, Run, SnapshotMessage } from "../../../../packages/core/src/chat.ts";
 import type { ModelInfo } from "../../../../packages/core/src/model.ts";
 import type { ProviderInfo } from "../../../../packages/core/src/model-providers.ts";
 
 export type Snapshot = {
   conversation: AgentChat;
   cursor: number;
-  messages: Message[];
+  messages: SnapshotMessage[];
   runs: (Run & { created_at: number; finished_at: number | null; error: string | null })[];
   model: ModelInfo | null;
   providers: ProviderInfo[];

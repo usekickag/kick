@@ -11,30 +11,38 @@ COPY apps/web/package.json ./apps/web/
 COPY apps/website/package.json ./apps/website/
 COPY packages/core/package.json ./packages/core/
 COPY packages/ui/package.json ./packages/ui/
-ARG KICK_INSTALL_WORKSPACE=
+RUN mkdir -p /kick-data && chown bun:bun /kick-data
+
+# Keep the native TypeScript compiler and the website's tooling out of runtime images.
+FROM workspace AS web-build
 RUN --mount=type=cache,target=/root/.bun/install/cache \
-    if [ -n "$KICK_INSTALL_WORKSPACE" ]; then \
-      bun install --frozen-lockfile --ignore-scripts --filter "$KICK_INSTALL_WORKSPACE"; \
-    else \
-      bun install --frozen-lockfile --ignore-scripts; \
-    fi
+    bun install --frozen-lockfile --ignore-scripts --filter @kick/web --filter @kick/ui --filter @kick/core
 COPY apps/web ./apps/web
 COPY packages/core ./packages/core
 COPY packages/ui ./packages/ui
-RUN mkdir -p /kick-data && chown bun:bun /kick-data
+RUN bun run --cwd apps/web build
 
-FROM workspace AS worker
+FROM workspace AS core
+ARG KICK_INSTALL_WORKSPACE=@kick/core
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile --ignore-scripts --production --filter "$KICK_INSTALL_WORKSPACE"
+COPY packages/core/src ./packages/core/src
+
+FROM core AS worker
 USER bun
 WORKDIR /app/packages/core
 CMD ["bun", "src/main.ts"]
 
 FROM workspace AS web
-RUN bun run --cwd apps/web build && chown -R bun:bun /app/apps/web/.next
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile --ignore-scripts --production --filter @kick/web --filter @kick/ui
+COPY --from=web-build --chown=bun:bun /app/apps/web/.next ./apps/web/.next
+COPY apps/web/public ./apps/web/public
 USER bun
 WORKDIR /app/apps/web
 CMD ["bun", "run", "start", "--hostname", "0.0.0.0"]
 
-FROM workspace AS virtual
+FROM core AS virtual
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 ARG KICK_VIRTUAL_SYSTEM_CHROMIUM=0
 RUN apt-get update \
@@ -42,7 +50,7 @@ RUN apt-get update \
          apt-get install --yes --no-install-recommends xvfb openbox ca-certificates chromium fonts-liberation; \
        else \
          apt-get install --yes --no-install-recommends xvfb openbox ca-certificates \
-           && bun --bun run --cwd packages/core playwright install --with-deps chromium; \
+           && bun --bun run --cwd packages/core playwright install --with-deps --no-shell chromium; \
        fi \
     && rm -rf /var/lib/apt/lists/*
 COPY docker/virtual-start.sh ./docker/virtual-start.sh

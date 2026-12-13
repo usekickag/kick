@@ -1,6 +1,8 @@
 import styles from "./icon.module.css";
 
 export type KickIconName = "kick" | "teams" | "saves" | "computer" | "openai" | "stop"
+  | "reply" | "copy" | "edit" | "delete"
+  | "profile-memory" | "providers" | "integrations" | "skills" | "automations" | "access" | "usage" | "logout" | "close" | "chevron-down"
   | "clip" | "play" | "sign-in-arrow" | "passkey" | "claude" | "openrouter"
   | "googlegemini" | "deepseek" | "mistralai" | "perplexity" | "xiaomi" | "alibabacloud";
 
