@@ -1,5 +1,6 @@
 export { ActionButton } from "./action-button";
 export type { ActionButtonProps } from "./action-button";
+export { animateButtonPress } from "./button-motion";
 export { KickIcon } from "./icon";
 export type { KickIconName } from "./icon";
 export { MarkdownTable, MessageBubble, RetryButton } from "./message";

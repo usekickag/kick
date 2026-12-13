@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { KickIcon, Rounded } from "@kick/ui";
+import { animateButtonPress, KickIcon, Rounded } from "@kick/ui";
 import { SettingsButton } from "./settings";
 import styles from "./kick.module.css";
 
@@ -95,7 +95,7 @@ export function Workspace({ children }: { children?: ReactNode }) {
   }, []);
 
   return (
-    <main className={styles.workspace}>
+    <main className={styles.workspace} onPointerDownCapture={animateButtonPress} onKeyDownCapture={animateButtonPress}>
       <div className={styles.navigationPosition}>
         <Rounded>
           <nav className={styles.navigation} aria-label="Main navigation">

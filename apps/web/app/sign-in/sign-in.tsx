@@ -4,7 +4,7 @@ import { runPasskeyCeremony } from "../../lib/passkey-client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ActionButton, KickIcon, TextField } from "@kick/ui";
+import { ActionButton, animateButtonPress, KickIcon, TextField } from "@kick/ui";
 import styles from "./sign-in.module.css";
 
 export function SignIn({ accountName }: { accountName: string }) {
@@ -104,7 +104,7 @@ export function SignIn({ accountName }: { accountName: string }) {
   }
 
   return (
-    <main className={styles.page}>
+    <main className={styles.page} onPointerDownCapture={animateButtonPress} onKeyDownCapture={animateButtonPress}>
       <section className={styles.content} aria-labelledby="kick-title">
         <h1 id="kick-title">{accountName}</h1>
         {authenticated === null && (error ? (
