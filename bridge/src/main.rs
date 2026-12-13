@@ -98,18 +98,16 @@ impl Connection {
         let nonce = URL_SAFE_NO_PAD.encode(nonce);
         let prefix = format!("kick-bridge-v1 request\n{route}\n{timestamp}\n{nonce}\n");
         let tag = URL_SAFE_NO_PAD.encode(message_mac(&self.token, &prefix, &body).finalize().into_bytes());
-        let response = match self.agent
+        let response = self.agent
             .post(&format!("{}/bridge/{route}", self.base))
-            .set("Authorization", &format!("KickBridge {timestamp}.{nonce}.{tag}"))
-            .set("Content-Type", "application/json")
-            .send_bytes(&body) {
-                Ok(response) | Err(ureq::Error::Status(_, response)) => response,
-                Err(error) => return Err(error.into()),
-            };
-        let status = response.status();
-        let proof = response.header("X-Kick-Bridge-Proof").map(str::to_owned);
+            .header("Authorization", &format!("KickBridge {timestamp}.{nonce}.{tag}"))
+            .header("Content-Type", "application/json")
+            .send(&body[..])?;
+        let status = response.status().as_u16();
+        let proof = response.headers().get("X-Kick-Bridge-Proof")
+            .and_then(|value| value.to_str().ok()).map(str::to_owned);
         let mut payload = Vec::new();
-        response.into_reader().take(524_289).read_to_end(&mut payload)?;
+        response.into_body().into_reader().take(524_289).read_to_end(&mut payload)?;
         if payload.len() > 524_288 {
             return Err("Direct bridge response was too large".into());
         }
@@ -256,10 +254,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
     };
     let mut connection = Connection {
-        agent: ureq::AgentBuilder::new()
-            .redirects(0)
-            .timeout(Duration::from_secs(3))
-            .build(),
+        agent: ureq::Agent::new_with_config(ureq::Agent::config_builder()
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(3)))
+            .build()),
         base,
         token,
         session: String::new(),
