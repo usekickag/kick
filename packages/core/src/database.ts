@@ -5,6 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
 
 const schema = `
+CREATE TABLE IF NOT EXISTS provider_keys (
+  preset TEXT PRIMARY KEY, encrypted TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS personal_profile (
+  field TEXT PRIMARY KEY, value TEXT NOT NULL
+) STRICT;
 CREATE TABLE IF NOT EXISTS model_selection (
   slot INTEGER PRIMARY KEY CHECK (slot = 1), source TEXT NOT NULL, name TEXT NOT NULL
 );
@@ -51,6 +57,7 @@ CREATE TABLE IF NOT EXISTS messages (
   pending INTEGER NOT NULL DEFAULT 0, skill_id TEXT, author_agent_id TEXT REFERENCES agents(id)
 );
 CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation_id, seq);
+CREATE INDEX IF NOT EXISTS messages_run ON messages(run_id);
 CREATE TABLE IF NOT EXISTS project_requests (
   message_id TEXT PRIMARY KEY REFERENCES messages(id),
   project_id TEXT NOT NULL REFERENCES projects(id)
@@ -59,6 +66,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS messages_search USING fts5(text, content='mes
 CREATE TRIGGER IF NOT EXISTS messages_search_insert AFTER INSERT ON messages BEGIN
   INSERT INTO messages_search(rowid, text) VALUES (new.seq, new.text);
 END;
+CREATE TRIGGER IF NOT EXISTS messages_search_delete AFTER DELETE ON messages BEGIN
+  INSERT INTO messages_search(messages_search, rowid, text) VALUES ('delete', old.seq, old.text);
+END;
+CREATE TABLE IF NOT EXISTS message_reactions (
+  message_seq INTEGER PRIMARY KEY REFERENCES messages(seq) ON DELETE CASCADE,
+  user_reaction TEXT, agent_reaction TEXT, updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL REFERENCES conversations(id),
   run_id TEXT, type TEXT NOT NULL, data TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -86,6 +100,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   run_id TEXT REFERENCES runs(id), status TEXT NOT NULL,
   PRIMARY KEY (schedule_id, due_at)
 );
+CREATE INDEX IF NOT EXISTS occurrences_run ON occurrences(run_id);
 CREATE TABLE IF NOT EXISTS bridge (
   slot INTEGER PRIMARY KEY CHECK (slot = 1), session TEXT NOT NULL, platform TEXT NOT NULL,
   shell TEXT NOT NULL, cwd TEXT NOT NULL, seen_at INTEGER NOT NULL
@@ -211,6 +226,22 @@ export class Db {
     this.clock = clock;
     this.raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     this.raw.exec(schema);
+    if (!this.raw.prepare("PRAGMA table_info(schedules)").all().some(column => column.name === "mode")) {
+      this.transaction(() => this.raw.exec(`
+        ALTER TABLE schedules ADD COLUMN mode TEXT NOT NULL DEFAULT 'report';
+        ALTER TABLE schedules ADD COLUMN interval_minutes INTEGER;
+        ALTER TABLE schedules ADD COLUMN max_runs INTEGER;
+        ALTER TABLE schedules ADD COLUMN end_at INTEGER;
+        ALTER TABLE schedules ADD COLUMN notify TEXT NOT NULL DEFAULT 'always';
+        ALTER TABLE schedules ADD COLUMN checkpoint TEXT;
+        ALTER TABLE schedules ADD COLUMN last_key TEXT;
+        ALTER TABLE schedules ADD COLUMN source_run_id TEXT REFERENCES runs(id);
+        ALTER TABLE schedules ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
+      `));
+    }
+    if (!this.raw.prepare("PRAGMA table_info(schedules)").all().some(column => column.name === "heartbeat_virtual")) {
+      this.raw.exec("ALTER TABLE schedules ADD COLUMN heartbeat_virtual INTEGER NOT NULL DEFAULT 0 CHECK (heartbeat_virtual IN (0,1))");
+    }
     if (!this.raw.prepare("PRAGMA table_info(model_selection)").all().some((column) => column.name === "provider_id")) {
       this.raw.exec("ALTER TABLE model_selection ADD COLUMN provider_id TEXT NOT NULL DEFAULT 'default'");
     }
