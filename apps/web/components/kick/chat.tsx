@@ -2,14 +2,15 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
-import type { Message } from "../../../../packages/core/src/chat.ts";
-import { KickIcon, MessageBubble, RetryButton, Rounded } from "@kick/ui";
+import { KickIcon, MessageBubble, RetryButton, Rounded, WarningDialog } from "@kick/ui";
 import { kickRequest, postJson } from "./api";
 import type { Snapshot } from "./api";
 import { ComputerMode } from "./computer-mode";
 import { AttachmentStack } from "./attachment-stack";
-import { MessageContent } from "./message-content";
+import { MessageItem, MessageMenu } from "./message-menu";
+import type { MenuAnchor, MessageAction } from "./message-menu";
 import { ModelPicker } from "./model-picker";
+import { useMessageMotion } from "./use-message-motion";
 import { usePersonalChat } from "./use-personal-chat";
 import styles from "./kick.module.css";
 
@@ -27,35 +28,56 @@ function artifactPath(id: string, file: File, index: number) {
 
 function ownsTextInput(target: EventTarget | null) {
   return target instanceof HTMLElement && (target.isContentEditable
-    || target.closest('input, textarea, select, [role="textbox"], [role="dialog"]'));
+    || target.closest('input, textarea, select, dialog, [role="textbox"], [role="dialog"]'));
 }
 
+const seenTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const replyTime = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+
+function MessageTime({ message, duration }: { message: Snapshot["messages"][number]; duration?: number }) {
+  const timestamp = message.role === "assistant" ? message.created_at : message.seen_at;
+  if (timestamp == null) return null;
+  return <span className={styles.timestamp}>
+    {duration !== undefined && <>Completed in {duration}s&nbsp; <b>·</b> &nbsp;</>}
+    {message.role === "user" && "Seen at "}
+    <time dateTime={new Date(timestamp).toISOString()}>
+      {(message.role === "user" ? seenTime : replyTime).format(timestamp)}
+    </time>
+  </span>;
+}
+
+const groupGapMs = 10 * 60_000;
+
 function groups(snapshot: Snapshot | null) {
-  const grouped: { messages: Message[]; duration?: number }[] = [];
+  const grouped: { messages: Snapshot["messages"]; duration?: number }[] = [];
   if (!snapshot) return grouped;
-  const durations = new Map<string, number>();
-  for (const run of snapshot.runs) {
-    if (run.status === "completed" && run.finished_at !== null) {
-      durations.set(run.id, Math.max(1, Math.round((run.finished_at - run.created_at) / 1000)));
-    }
-  }
+  const lastReply = new Map<string, (typeof grouped)[number]>();
   for (const message of snapshot.messages) {
     const previous = grouped.at(-1);
-    const first = previous?.messages[0];
-    if (previous && first?.role === message.role && first.run_id === message.run_id) {
+    const last = previous?.messages.at(-1);
+    if (previous && last?.role === message.role && last.run_id === message.run_id
+      && message.created_at - last.created_at < groupGapMs) {
       previous.messages.push(message);
       continue;
     }
-    const duration = message.role === "assistant" ? durations.get(message.run_id) : undefined;
-    grouped.push({ messages: [message], duration });
-    // Steering can split one turn into several assistant groups.
-    if (duration !== undefined) durations.delete(message.run_id);
+    const group = { messages: [message] };
+    grouped.push(group);
+    if (message.role === "assistant") lastReply.set(message.run_id, group);
+  }
+  // Only the final group of a split turn gets the completion footer.
+  for (const run of snapshot.runs) {
+    const reply = lastReply.get(run.id);
+    if (reply && run.status === "completed" && run.finished_at !== null) {
+      reply.duration = Math.max(1, Math.round((run.finished_at - run.created_at) / 1000));
+    }
   }
   return grouped;
 }
 
 export function KickChat() {
-  const { snapshot, initialSequence, error: connectionError, refresh, modelSaved } = usePersonalChat();
+  const transcript = useRef<HTMLDivElement>(null);
+  const { beforeRemoval, closeGaps } = useMessageMotion(transcript);
+  const { snapshot, initialSequence, error: connectionError, refresh, modelSaved } = usePersonalChat(beforeRemoval);
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const removeFile = (file: File) => setFiles(current => current.filter(item => item !== file));
@@ -64,9 +86,13 @@ export function KickChat() {
   const [error, setError] = useState("");
   const [failed, setFailed] = useState<Submission | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [menu, setMenu] = useState<MenuAnchor | null>(null);
+  const [deleteSeq, setDeleteSeq] = useState<number | null>(null);
+  const menuMessage = menu && snapshot?.messages.find(message => message.seq === menu.seq);
+  const dismissMenu = useCallback(() => setMenu(null), []);
+  const [actionError, setActionError] = useState("");
   const attachmentInput = useRef<HTMLInputElement>(null);
   const messageInput = useRef<HTMLTextAreaElement>(null);
-  const transcript = useRef<HTMLDivElement>(null);
   const composerPosition = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
   const firstScroll = useRef(true);
@@ -78,7 +104,7 @@ export function KickChat() {
   const activeRun = snapshot?.runs.find((run) => ["running", "waiting"].includes(run.status))
     ?? snapshot?.runs.find((run) => run.status === "queued");
   const active = Boolean(activeRun);
-  const lastRunFailed = latestRun?.status === "failed" || latestRun?.status === "interrupted";
+  const lastRunFailed = !!latestRun?.prompt && (latestRun.status === "failed" || latestRun.status === "interrupted");
   const messageGroups = groups(snapshot);
   const lastMessage = snapshot?.messages.at(-1);
   const typingInLastGroup = activeRun && lastMessage?.role === "assistant" && lastMessage.run_id === activeRun.id;
@@ -86,6 +112,37 @@ export function KickChat() {
     <span role="status" aria-label="Kick is working" className={styles.working}>• • •</span>
   </MessageBubble>;
   const canSend = Boolean(chatId && !busy && (text.trim() || files.length));
+
+  async function chooseAction(action: MessageAction) {
+    if (!menuMessage || !menu) return;
+    setActionError("");
+    if (menu.keyboard || action === "Delete") menu.target.focus({ preventScroll: true });
+    if (action === "Delete") setDeleteSeq(menuMessage.seq);
+    else if (action === "Copy") {
+      try {
+        await navigator.clipboard.writeText(menuMessage.text);
+      } catch (issue) {
+        setActionError(issue instanceof Error ? issue.message : "Couldn’t copy the message.");
+      }
+    } else void messageAction(menuMessage.seq, menuMessage.user_reaction === action ? null : action);
+  }
+
+  const messageAction = useCallback(async (seq: number, action: Exclude<MessageAction, "Copy"> | null) => {
+    setActionError("");
+    try {
+      const path = "/personal/messages/" + seq;
+      if (action === "Delete") {
+        await kickRequest(path, { method: "DELETE" });
+      } else {
+        await kickRequest(path, { ...postJson({ reaction: action }), method: "PATCH" });
+      }
+      refresh();
+    } catch (issue) {
+      setActionError(issue instanceof Error ? issue.message : "Couldn’t update the message.");
+    }
+  }, [refresh]);
+
+  const removeReaction = useCallback((seq: number) => void messageAction(seq, null), [messageAction]);
 
   useEffect(() => {
     function focusOnTyping(event: globalThis.KeyboardEvent) {
@@ -151,6 +208,8 @@ export function KickChat() {
     scrollToLatest(firstScroll.current);
     firstScroll.current = false;
   }, [snapshot, active, error, connectionError, scrollToLatest]);
+
+  useLayoutEffect(closeGaps, [closeGaps, snapshot?.messages]);
 
   useEffect(() => {
     if (!activeRun || !activeRun.stop_requested) setStopping(false);
@@ -279,12 +338,14 @@ export function KickChat() {
           {snapshot && !snapshot.messages.length && <div className={styles.group}><MessageBubble>hey! i’m your personal agent.</MessageBubble></div>}
           {messageGroups.map(({ messages: group, duration }, index) => (
             <div key={group[0].id} className={styles.group} data-role={group[0].role}>
-              {duration !== undefined && <span className={styles.completed}>Completed in {duration}s</span>}
-              {group.map((message) => <MessageContent key={message.id} text={message.text}
-                formatted={message.role === "assistant"} enter={initialSequence !== null && message.seq > initialSequence} />)}
+              {group.map(message => <MessageItem key={message.id} seq={message.seq} role={message.role} text={message.text}
+                user_reaction={message.user_reaction} agent_reaction={message.agent_reaction}
+                show={setMenu} removeReaction={removeReaction} enter={initialSequence !== null && message.seq > initialSequence} />)}
+              <MessageTime message={group[group.length - 1]} duration={duration} />
               {typingInLastGroup && index === messageGroups.length - 1 && typingIndicator}
             </div>
           ))}
+          {actionError && <span role="alert">{actionError}</span>}
           {((active && !typingInLastGroup) || error || connectionError || (!active && lastRunFailed)) && <div className={styles.group}>
             {!typingInLastGroup && typingIndicator}
             {connectionError && <RetryButton message={connectionError} onClick={refresh} />}
@@ -294,12 +355,20 @@ export function KickChat() {
           </div>}
         </div>
       </div>
+      {menu && menuMessage && <MessageMenu key={menu.openedAt} anchor={menu} message={menuMessage}
+        dismiss={dismissMenu} choose={chooseAction} />}
+      {deleteSeq !== null && <WarningDialog onCancel={() => setDeleteSeq(null)} onConfirm={() => {
+        const message = snapshot?.messages.find(item => item.seq === deleteSeq);
+        setDeleteSeq(null);
+        if (message) void messageAction(message.seq, "Delete");
+      }}>Are you sure you wanna delete this message?</WarningDialog>}
       <div ref={composerPosition} className={styles.composerPosition} data-controls-visible={controlsVisible || undefined}>
         <form className={styles.composer} onSubmit={submit}>
           <div className={styles.controls} data-hidden={!controlsVisible || undefined} inert={!controlsVisible}>
             <div className={styles.options}>
               {chatId && <ComputerMode key={chatId} chatId={chatId} controlsVisible={controlsVisible} />}
-              {snapshot?.model && <ModelPicker model={snapshot.model} connections={snapshot.providers}
+              {snapshot?.model && <ModelPicker key={snapshot.providers.map(provider => provider.revision).join()}
+                model={snapshot.model} connections={snapshot.providers}
                 visible={controlsVisible} onSaved={modelSaved} />}
             </div>
             <Rounded>

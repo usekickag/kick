@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { secret } from "../../../packages/core/src/credentials.ts";
+import { effectiveHash } from "./auth-store.ts";
 import { maxPasswordRequestBytes, parsePasswordHash } from "./password.mts";
 
 const cookieName = "kick_session";
@@ -45,12 +46,13 @@ export function browserConfig(request: Request) {
 
 export function credentials() {
   const apiToken = secret("KICK_API_TOKEN");
-  const encoded = secret("KICK_WEB_PASSWORD_HASH");
-  if (!apiToken || !encoded) return undefined;
+  const configured = secret("KICK_WEB_PASSWORD_HASH");
+  if (!apiToken || !configured || !parsePasswordHash(configured)) return undefined;
+  const encoded = effectiveHash(configured);
   const passwordHash = parsePasswordHash(encoded);
   if (!passwordHash) return undefined;
   const configKey = createHmac("sha256", apiToken).update("kick browser session\0").update(encoded).digest("hex");
-  return { apiToken, passwordHash, configKey };
+  return { apiToken, passwordHash, configKey, configured };
 }
 
 export function sessionCookie(config: { secure: boolean }, value = "") {
@@ -116,6 +118,10 @@ export function trackDirect(session: Session, upstream: URL, headers: HeadersIni
 export function endSession(request: Request) {
   const id = sessionId(request);
   if (id) return revoke(id);
+}
+
+export async function endAllSessions() {
+  await Promise.all([...sessions.keys()].map(revoke));
 }
 
 export function startSession(request: Request, configKey: string) {

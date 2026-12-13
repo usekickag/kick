@@ -1,7 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { withAuthStore } from "./auth-store.ts";
 import type { WebAuthnCredential } from "@simplewebauthn/server";
 import { cookieValue } from "./session.ts";
 import type { activeSession } from "./session.ts";
@@ -53,43 +51,24 @@ export function takePasskey(request: Request, secure: boolean) {
   };
 }
 
-function withPasskeys<T>(action: (db: DatabaseSync) => T) {
-  const path = process.env.KICK_WEB_AUTH_DATABASE?.trim() || ".kick/web-auth.db";
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(path);
-  try {
-    db.exec(`PRAGMA busy_timeout = 5000;
-      CREATE TABLE IF NOT EXISTS passkeys (
-        account TEXT NOT NULL,
-        id TEXT NOT NULL,
-        public_key BLOB NOT NULL,
-        counter INTEGER NOT NULL,
-        PRIMARY KEY (account, id)
-      ) STRICT;`);
-    return action(db);
-  } finally {
-    db.close();
-  }
-}
-
 export function passkeyIds(account: string) {
-  return withPasskeys((db) => db.prepare("SELECT id FROM passkeys WHERE account = ?").all(account) as { id: string }[]);
+  return withAuthStore((db) => db.prepare("SELECT id FROM passkeys WHERE account = ?").all(account) as { id: string }[]);
 }
 
 export function passkeyCredential(account: string, id: string) {
-  return withPasskeys((db) => db.prepare(
+  return withAuthStore((db) => db.prepare(
     "SELECT id, public_key AS publicKey, counter FROM passkeys WHERE account = ? AND id = ?",
   ).get(account, id) as WebAuthnCredential | undefined);
 }
 
 export function savePasskey(account: string, credential: WebAuthnCredential) {
-  return withPasskeys((db) => db.prepare(
+  return withAuthStore((db) => db.prepare(
     "INSERT OR IGNORE INTO passkeys (account, id, public_key, counter) VALUES (?, ?, ?, ?)",
   ).run(account, credential.id, credential.publicKey, credential.counter).changes === 1);
 }
 
 export function advancePasskey(account: string, credential: WebAuthnCredential, counter: number) {
-  return withPasskeys((db) => db.prepare(
+  return withAuthStore((db) => db.prepare(
     "UPDATE passkeys SET counter = ? WHERE account = ? AND id = ? AND counter = ?",
   ).run(counter, account, credential.id, credential.counter).changes === 1);
 }

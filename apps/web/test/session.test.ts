@@ -19,6 +19,7 @@ test("browser sign-in verifies a file-backed salted hash and creates a same-orig
   assert.notEqual(await hashPassword(password), hash);
   writeFileSync(file, hash + "\n");
   const settings = { KICK_API_TOKEN: apiToken, KICK_API_TOKEN_FILE: undefined,
+    KICK_WEB_AUTH_DATABASE: join(dir, "auth.db"),
     KICK_BROWSER_TOKEN: browserToken, KICK_BROWSER_TOKEN_FILE: undefined,
     KICK_WEB_PASSWORD: "unusable-env-fallback-password", KICK_WEB_PASSWORD_HASH_FILE: file, KICK_WEB_ORIGIN: undefined };
   const before = Object.fromEntries(Object.keys(settings).map((name) => [name, process.env[name]]));
@@ -107,13 +108,29 @@ test("browser sign-in verifies a file-backed salted hash and creates a same-orig
   assert.equal((await route(["personal"], { headers: { cookie } })).status, 401);
 
   const nextCookie = (await login(password)).headers.get("set-cookie")!.split(";")[0];
+  const secondCookie = (await login(password)).headers.get("set-cookie")!.split(";")[0];
+  const change = (current: string, replacement: string, cookie = nextCookie, from = origin) =>
+    session.PATCH(new Request(origin + "/api/session", {
+      method: "PATCH", headers: { origin: from, cookie, "content-type": "application/json" },
+      body: JSON.stringify({ current, password: replacement }),
+    }));
+  const replacement = "replacement-password-for-session-tests";
+  assert.equal((await change(password, replacement, "")).status, 401);
+  assert.equal((await change(password, replacement, nextCookie, "https://example.test")).status, 403);
+  assert.equal((await change(password, " ")).status, 400);
+  assert.equal((await change(password, apiToken)).status, 400);
+  assert.equal((await change(password, "a".repeat(1024))).status, 400);
+  assert.equal((await change(password, replacement)).status, 200);
+  assert.equal((await route(["personal"], { headers: { cookie: secondCookie } })).status, 401);
+  assert.equal((await route(["personal"], { headers: { cookie: nextCookie } })).status, 401);
+  assert.equal((await login(replacement)).status, 200);
   writeFileSync(file, "invalid-hash");
-  assert.equal((await login(password)).status, 503);
+  assert.equal((await login(replacement)).status, 503);
   const rotated = "rotated-web-password-for-local-fixtures";
   writeFileSync(file, await hashPassword(rotated));
   const status = await session.GET(new Request(origin + "/api/session", { headers: { cookie: nextCookie } }));
   assert.deepEqual(await status.json(), { authenticated: false });
-  assert.equal((await login(password)).status, 401);
+  assert.equal((await login(replacement)).status, 401);
 
   process.env.KICK_WEB_ORIGIN = "https://kick.example.test";
   assert.equal((await login(rotated)).status, 403);
