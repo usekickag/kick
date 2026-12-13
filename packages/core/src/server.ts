@@ -7,7 +7,7 @@ import { z } from "zod";
 import { bridgeAuthentication } from "./bridge-auth.ts";
 import type { Db } from "./database.ts";
 import {
-  agentConversation, conversation, createTeamAgent, personalConversation, requestStop, searchMessages, snapshot, submit, submitToProject,
+  agentConversation, conversation, createTeamAgent, deleteMessage, personalConversation, react, requestStop, searchMessages, snapshot, submit, submitToProject,
 } from "./chat.ts";
 import { personalAgentId } from "./database.ts";
 import {
@@ -20,9 +20,11 @@ import { errorResponse, hasBearer, HttpError, readBody, readJson, requireBearer,
 import { getSkill, saveMemory, saveSkill } from "./knowledge.ts";
 import type { ModelInfo, ModelSelection } from "./model.ts";
 import { effortLevels, modelId } from "./model-catalog.ts";
-import { providerId } from "./model-providers.ts";
+import { keyInput, providerId, providerPresets } from "./model-providers.ts";
+import { profilePatch, readProfile, updateProfile } from "./profile.ts";
+import { reactions } from "./reactions.ts";
 import { addToProject, createProject, project, projectMembers, setOrchestrator } from "./projects.ts";
-import { newSchedule, scheduleHistory, setSchedule } from "./schedules.ts";
+import { editSchedule, newSchedule, scheduleHistory, taskFields } from "./schedules.ts";
 import type { VirtualClient } from "./tools.ts";
 
 const id = z.uuid();
@@ -34,11 +36,7 @@ const title = z.string().trim().min(1).max(120);
 const messageInput = z.object({
   id, text, skillId: id.optional(), mode: z.enum(["steer", "followup"]).default("steer"),
 });
-const scheduleInput = z.object({
-  title, prompt: text, skillId: id.optional(), agentId: agentIdInput.optional(),
-  cadence: z.enum(["once", "daily", "weekly"]),
-  date: z.iso.date(), time: z.iso.time({ precision: -1 }), zone: z.string().min(1).max(100),
-});
+const scheduleInput = taskFields.extend({ skillId: id.optional(), agentId: agentIdInput.optional() });
 
 async function input<T>(req: IncomingMessage, schema: z.ZodType<T>) {
   return checked(await readJson(req), schema);
@@ -189,8 +187,33 @@ export function app({ db, virtual, apiToken, bridgeToken, browserToken = secret(
     } else {
       requireBearer(req, apiToken);
     }
+    if (area === "profile" && !key && method === "GET") {
+      send(res, 200, readProfile(db, true));
+      return;
+    }
+    if (area === "profile" && key === "name" && !action && method === "GET") {
+      send(res, 200, { username: readProfile(db).username });
+      return;
+    }
+    if (area === "profile" && !key && method === "PATCH") {
+      const changes = await input(req, profilePatch);
+      updateProfile(db, changes);
+      send(res, 200, { ok: true });
+      return;
+    }
     if (area === "providers" && !key && method === "GET") {
       send(res, 200, models?.providers ?? []);
+      return;
+    }
+    if (area === "providers" && !key && method === "POST") {
+      if (!models) throw new HttpError(409, "Model selection is unavailable.");
+      const provider = await models.saveKey(await input(req, keyInput));
+      db.event(personalConversation(db).id, null, "model.changed", models.info());
+      send(res, 200, provider);
+      return;
+    }
+    if (area === "model" && !key && method === "GET") {
+      send(res, 200, { model: models?.info() ?? model ?? null, providers: models?.providers ?? [], presets: providerPresets });
       return;
     }
     if (area === "models" && !key && method === "GET") {
@@ -200,15 +223,17 @@ export function app({ db, virtual, apiToken, bridgeToken, browserToken = secret(
     }
     if (area === "model" && !key && method === "PATCH") {
       if (!models) throw new HttpError(409, "Model selection is unavailable.");
-      const { name, effort, providerId: requested } = await input(req, z.object({
+      const { name, effort: requestedEffort, providerId: requested } = await input(req, z.object({
         name: modelId, effort: z.enum(effortLevels).optional(), providerId: providerId.optional(),
       }));
       const id = requested ?? models.info().providerId;
       const provider = models.providers.find(item => item.id === id);
       if (!provider) throw new HttpError(400, "Unknown model provider.");
+      let effort = requestedEffort;
       if (!provider.manual || effort) {
         const entry = (await models.catalog(id)).find(item => item.id === name);
         if (!entry) throw new HttpError(400, "This model isn’t available for your key.");
+        if (entry.defaultEffort === "on" || entry.defaultEffort === "off") effort ??= entry.defaultEffort;
         if (effort && !entry.efforts.includes(effort)) {
           throw new HttpError(400, "This model doesn’t support that effort level.");
         }
@@ -264,6 +289,16 @@ export function app({ db, virtual, apiToken, bridgeToken, browserToken = secret(
         send(res, 200, db.all("SELECT * FROM agent_exchanges WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 100", key));
         return;
       }
+    } else if (area === "personal" && key === "messages" && action && (method === "PATCH" || method === "DELETE")) {
+      const seq = checked(action, z.coerce.number().int().positive());
+      const room = personalConversation(db).id;
+      if (method === "DELETE") deleteMessage(db, room, seq);
+      else {
+        const { reaction } = await input(req, z.object({ reaction: z.enum(reactions).nullable() }).strict());
+        react(db, room, seq, "user", reaction);
+      }
+      send(res, 200, { ok: true });
+      return;
     } else if (area === "personal" && !action) {
       if (method === "GET" && !key) {
         send(res, 200, { ...snapshot(db, personalConversation(db).id), model: models?.info() ?? model ?? null,
@@ -410,8 +445,8 @@ export function app({ db, virtual, apiToken, bridgeToken, browserToken = secret(
         return;
       }
       if (key && method === "PATCH") {
-        const body = await input(req, z.object({ status: z.enum(["active", "paused", "canceled"]) }));
-        send(res, 200, setSchedule(db, key, body.status));
+        const body = await input(req, taskFields.partial().extend({ status: z.enum(["active", "paused", "canceled"]).optional() }));
+        send(res, 200, editSchedule(db, key, body));
         return;
       }
     }
