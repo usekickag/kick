@@ -33,7 +33,15 @@
   line-height: 20px;
 }
 
-.badges > span {
+.badges button {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.badges > * {
   width: 20px;
   text-align: center;
   transform: rotate(-6deg);
@@ -44,7 +52,7 @@
   left: -5px;
 }
 
-.item[data-side="user"] .badges > span {
+.item[data-side="user"] .badges > * {
   transform: rotate(6deg);
 }
 
@@ -122,7 +130,7 @@
     animation: menu-in var(--menu-motion) both;
   }
 
-  .badges > span {
+  .badges > * {
     animation: appear 120ms ease-out;
   }
 }

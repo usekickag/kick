@@ -17,19 +17,21 @@ const actions = [
   ["Reply", "reply"], ["Copy", "copy"], ["Save", "saves"], ["Edit", "edit"], ["Delete", "delete"],
 ] as const;
 
-function Badges({ mine, kick }: { mine: Reaction | null; kick: Reaction | null }) {
+function Badges({ mine, kick, remove }: { mine: Reaction | null; kick: Reaction | null; remove: () => void }) {
   return <span className={styles.badges}>
-    {mine && <span role="img" aria-label={"You reacted " + names[mine]} title="You">{mine}</span>}
-    {kick && <span role="img" aria-label={"Kick reacted " + names[kick]} title="Kick">{kick}</span>}
+    {mine && <button type="button" data-press-scale="0.95" aria-label={"Remove your " + names[mine] + " reaction"}
+      title="Remove your reaction" onClick={remove}>{mine}</button>}
+    {kick && <span data-press-scale="0.95" role="img" aria-label={"Kick reacted " + names[kick]} title="Kick">{kick}</span>}
   </span>;
 }
 
 type ItemProps = Pick<SnapshotMessage, "seq" | "text" | "role" | "user_reaction" | "agent_reaction"> & {
   enter: boolean;
   show: (anchor: MenuAnchor) => void;
+  removeReaction: (seq: number) => void;
 };
 
-export const MessageItem = memo(function MessageItem({ seq, text, role, enter, show,
+export const MessageItem = memo(function MessageItem({ seq, text, role, enter, show, removeReaction,
   user_reaction: mine, agent_reaction: kick }: ItemProps) {
   const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
   function cancel() {
@@ -39,6 +41,7 @@ export const MessageItem = memo(function MessageItem({ seq, text, role, enter, s
   useEffect(() => cancel, []);
   function press(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType !== "touch" || !event.isPrimary) return;
+    if (event.target instanceof Element && event.target.closest("button")) return;
     const { clientX: x, clientY: y, currentTarget: target, timeStamp: openedAt } = event;
     cancel();
     hold.current = { x, y, timer: window.setTimeout(() => {
@@ -66,7 +69,7 @@ export const MessageItem = memo(function MessageItem({ seq, text, role, enter, s
         target: event.currentTarget, openedAt: event.timeStamp, keyboard: true });
     }}>
     <MessageContent text={text} formatted={role === "assistant"} enter={enter}
-      badge={(mine || kick) && <Badges mine={mine} kick={kick} />} />
+      badge={(mine || kick) && <Badges mine={mine} kick={kick} remove={() => removeReaction(seq)} />} />
   </article>;
 });
 
@@ -154,7 +157,7 @@ export function MessageMenu({ anchor, message, dismiss: unmount, choose }: {
       <div className={styles.reactions}>
         {reactions.map(emoji => <Rounded key={emoji}>
           <button type="button" role="menuitemcheckbox" tabIndex={-1} aria-checked={message.user_reaction === emoji}
-            aria-label={names[emoji]} onClick={() => select(emoji)}>{emoji}</button>
+            data-press-scale="0.97" aria-label={names[emoji]} onClick={() => select(emoji)}>{emoji}</button>
         </Rounded>)}
       </div>
     </Rounded>

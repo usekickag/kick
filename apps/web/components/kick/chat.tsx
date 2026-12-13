@@ -113,32 +113,36 @@ export function KickChat() {
   </MessageBubble>;
   const canSend = Boolean(chatId && !busy && (text.trim() || files.length));
 
-  function chooseAction(action: MessageAction) {
+  async function chooseAction(action: MessageAction) {
     if (!menuMessage || !menu) return;
     setActionError("");
     if (menu.keyboard || action === "Delete") menu.target.focus({ preventScroll: true });
     if (action === "Delete") setDeleteSeq(menuMessage.seq);
-    else void messageAction(action, menuMessage);
+    else if (action === "Copy") {
+      try {
+        await navigator.clipboard.writeText(menuMessage.text);
+      } catch (issue) {
+        setActionError(issue instanceof Error ? issue.message : "Couldn’t copy the message.");
+      }
+    } else void messageAction(menuMessage.seq, menuMessage.user_reaction === action ? null : action);
   }
 
-  async function messageAction(action: MessageAction, message: Snapshot["messages"][number]) {
+  const messageAction = useCallback(async (seq: number, action: Exclude<MessageAction, "Copy"> | null) => {
+    setActionError("");
     try {
-      if (action === "Copy") {
-        await navigator.clipboard.writeText(message.text);
-        return;
-      }
-      const path = "/personal/messages/" + message.seq;
+      const path = "/personal/messages/" + seq;
       if (action === "Delete") {
         await kickRequest(path, { method: "DELETE" });
       } else {
-        const reaction = message.user_reaction === action ? null : action;
-        await kickRequest(path, { ...postJson({ reaction }), method: "PATCH" });
+        await kickRequest(path, { ...postJson({ reaction: action }), method: "PATCH" });
       }
       refresh();
     } catch (issue) {
       setActionError(issue instanceof Error ? issue.message : "Couldn’t update the message.");
     }
-  }
+  }, [refresh]);
+
+  const removeReaction = useCallback((seq: number) => void messageAction(seq, null), [messageAction]);
 
   useEffect(() => {
     function focusOnTyping(event: globalThis.KeyboardEvent) {
@@ -336,7 +340,7 @@ export function KickChat() {
             <div key={group[0].id} className={styles.group} data-role={group[0].role}>
               {group.map(message => <MessageItem key={message.id} seq={message.seq} role={message.role} text={message.text}
                 user_reaction={message.user_reaction} agent_reaction={message.agent_reaction}
-                show={setMenu} enter={initialSequence !== null && message.seq > initialSequence} />)}
+                show={setMenu} removeReaction={removeReaction} enter={initialSequence !== null && message.seq > initialSequence} />)}
               <MessageTime message={group[group.length - 1]} duration={duration} />
               {typingInLastGroup && index === messageGroups.length - 1 && typingIndicator}
             </div>
@@ -356,7 +360,7 @@ export function KickChat() {
       {deleteSeq !== null && <WarningDialog onCancel={() => setDeleteSeq(null)} onConfirm={() => {
         const message = snapshot?.messages.find(item => item.seq === deleteSeq);
         setDeleteSeq(null);
-        if (message) void messageAction("Delete", message);
+        if (message) void messageAction(message.seq, "Delete");
       }}>Are you sure you wanna delete this message?</WarningDialog>}
       <div ref={composerPosition} className={styles.composerPosition} data-controls-visible={controlsVisible || undefined}>
         <form className={styles.composer} onSubmit={submit}>

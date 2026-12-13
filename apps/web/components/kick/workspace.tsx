@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { animateButtonPress, KickIcon, Rounded } from "@kick/ui";
 import { SettingsButton } from "./settings";
@@ -19,6 +19,7 @@ export function Workspace({ children }: { children?: ReactNode }) {
   const router = useRouter();
   const tab = tabs.find(({ href }) => href === path)?.id ?? "kick";
   const strip = useRef<HTMLDivElement>(null);
+  const pillId = useId();
   const view = useRef<HTMLDivElement>(null);
   const previousPath = useRef(path);
   const outgoingFade = useRef<Animation | null>(null);
@@ -39,7 +40,8 @@ export function Workspace({ children }: { children?: ReactNode }) {
         const link = label.parentElement;
         if (!link) continue;
         const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(link);
-        const width = label.getBoundingClientRect().width + Number.parseFloat(paddingInlineStart) + Number.parseFloat(paddingInlineEnd);
+        // Measure layout before the temporary press scale is applied.
+        const width = Number.parseFloat(getComputedStyle(label).width) + Number.parseFloat(paddingInlineStart) + Number.parseFloat(paddingInlineEnd);
         if (link === selected) {
           const target = { left, width: width + iconSpace };
           setPill((previous) => previous?.left === target.left && previous.width === target.width ? previous : target);
@@ -102,11 +104,12 @@ export function Workspace({ children }: { children?: ReactNode }) {
             <div ref={strip} className={styles.tabs}>
               {pill && <div aria-hidden="true" className={styles.pillPosition}
                 style={{ width: pill.width, transform: `translateX(${pill.left}px)` }}>
-                <Rounded><div className={styles.pill} data-tab={tab} /></Rounded>
+                <Rounded><div id={pillId} className={styles.pill} data-tab={tab} /></Rounded>
               </div>}
               {tabs.map(({ id, label, href }) => (
                 <Rounded key={id}>
                   <Link href={href} aria-current={tab === id ? "page" : undefined} className={styles.tab}
+                    data-press-scale="0.95" data-press-with={tab === id ? pillId : undefined}
                     onNavigate={(event) => navigate(event, href)}>
                     <span className={styles.tabLeading} aria-hidden="true">
                       <span className={styles.tabIcon}><KickIcon name={id} /></span>

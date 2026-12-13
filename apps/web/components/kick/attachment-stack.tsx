@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Rounded } from "@kick/ui";
 import styles from "./attachment-stack.module.css";
@@ -31,7 +31,7 @@ function Thumbnail({ file, name }: { file: File | string; name: string }) {
   }, [file, image]);
   const src = typeof file === "string" ? artifactHref(file) : preview;
   return <Rounded radius={9}>
-    <span className={styles.photo} title={name}>
+    <span className={styles.photo} title={name} data-press-scale={image && typeof file !== "string" ? 0.95 : undefined}>
       {image && !failed ? <img src={src} onError={() => setFailed(true)} alt={name} loading={typeof file === "string" ? "lazy" : "eager"} draggable={false} />
         : <span aria-hidden="true" className={styles.document}>T</span>}
     </span>
@@ -52,6 +52,7 @@ export function AttachmentStack(props: Props) {
   const stack = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const strip = useRef<HTMLDivElement>(null);
+  const stripId = useId();
   const count = files.length;
   const singleDownload = !draft && count === 1;
   const open = singleDownload || (expanded && count > 0);
@@ -95,11 +96,13 @@ export function AttachmentStack(props: Props) {
     {draft && props.children}
     {count > 0 && <>
       {!singleDownload && <button ref={toggle} type="button" className={styles.toggle}
+        aria-controls={stripId} data-press-with={open ? undefined : stripId}
+        data-press-scale={!open && files.some(file => isPhoto(typeof file === "string" ? file : file.name)) ? 0.95 : undefined}
         aria-label={open ? "Collapse attachments" : `Expand ${count} ${count === 1 ? "attachment" : "attachments"}`}
         aria-expanded={open} onClick={() => setExpanded(!open)} onContextMenu={draft ? removePreview : undefined}>
         {draft && <Rounded radius={3}><span className={styles.close}><Cross size={13} /></span></Rounded>}
       </button>}
-      <div ref={strip} className={styles.strip} inert={!open}>
+      <div ref={strip} id={stripId} className={styles.strip} inert={!open}>
         {files.map((file, index) => {
           const name = typeof file === "string" ? file.split("/").pop()!.replace(/^\d+-/, "") : file.name;
           const slot = count === 2 && index === 1 ? 2 : Math.min(index, 2);
@@ -113,7 +116,8 @@ export function AttachmentStack(props: Props) {
             "--fan": count === 1 ? 0 : slot, zIndex: side === "user" ? index : count - index,
           } as CSSProperties}>
             {typeof file === "string"
-              ? <a href={artifactHref(file)} aria-label={`Download ${name}`} download={name}>{thumbnail}</a>
+              ? <a href={artifactHref(file)} aria-label={`Download ${name}`} download={name}
+                  data-press-scale={isPhoto(name) ? 0.95 : undefined}>{thumbnail}</a>
               : thumbnail}
             {draft && typeof file !== "string" && <button type="button" className={styles.remove}
               aria-label={`Remove ${name}`} onClick={() => props.remove(file)}>
