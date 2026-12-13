@@ -6,7 +6,7 @@
   padding: 20px 16px;
   background: linear-gradient(180deg, #4d00ff05, #ffffff00 12.6%), #fafafa;
   color: #000;
-  font: 500 15px / 19px "Funnel Sans Variable", system-ui, sans-serif;
+  font: 500 15px / 19px var(--kick-font);
 }
 
 .content {

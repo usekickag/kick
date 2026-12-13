@@ -16,15 +16,17 @@ type Props = {
   model: ModelInfo;
   connections: ProviderInfo[];
   visible: boolean;
+  embedded?: boolean;
+  initialProvider?: string;
   onSaved: (selection: ModelInfo) => void;
 };
 
 type Catalog = { items: CatalogModel[]; expires: number; error?: string };
 
-export function ModelPicker({ model, connections, visible, onSaved }: Props) {
-  const [open, setOpen] = useState(false);
+export function ModelPicker({ model, connections, visible, onSaved, embedded = false, initialProvider }: Props) {
+  const [open, setOpen] = useState(embedded);
   const [providers, setProviders] = useState(false);
-  const [browsing, setBrowsing] = useState<string>();
+  const [browsing, setBrowsing] = useState(initialProvider);
   const [search, setSearch] = useState("");
   const [catalogs, setCatalogs] = useState(new Map<string, Catalog>());
   const [saving, setSaving] = useState<Effort | true>();
@@ -43,7 +45,7 @@ export function ModelPicker({ model, connections, visible, onSaved }: Props) {
   const isActive = providerId === model.providerId;
   const active = catalogs.get(model.providerId)?.items.find(item => item.id === model.name);
   const effort = model.effort && (!active || active.efforts.includes(model.effort)) ? model.effort : active?.defaultEffort;
-  const title = (active?.label ?? model.name) + (effort ? " · " + labels[effort] : "");
+  const title = (active?.label ?? (model.name || "Choose model")) + (effort ? " · " + labels[effort] : "");
   const catalog = providerId ? catalogs.get(providerId) : undefined;
   const rows = open && catalog ? filterModels(catalog.items, search) : [];
   const query = search.trim();
@@ -92,7 +94,7 @@ export function ModelPicker({ model, connections, visible, onSaved }: Props) {
 
   useLayoutEffect(() => {
     const root = picker.current;
-    if (!open || !root) return;
+    if (!open || !root || embedded) return;
     input.current?.focus({ preventScroll: true });
     function fit() {
       if (!root) return;
@@ -113,7 +115,7 @@ export function ModelPicker({ model, connections, visible, onSaved }: Props) {
       window.removeEventListener("resize", fit);
       document.removeEventListener("pointerdown", dismiss);
     };
-  }, [open]);
+  }, [open, embedded]);
 
   useLayoutEffect(() => {
     const box = list.current;
@@ -145,6 +147,7 @@ export function ModelPicker({ model, connections, visible, onSaved }: Props) {
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (!open || event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
+      if (embedded && !providers) return;
       event.preventDefault();
       if (providers) {
         setProviders(false);
@@ -171,6 +174,72 @@ export function ModelPicker({ model, connections, visible, onSaved }: Props) {
     }
   }
 
+  const providerOptionsId = embedded ? "settings-provider-options" : "kick-provider-options";
+  const panel = <>
+    <div className={ui.header}>
+      {provider && <Rounded radius={10}>
+        <button type="button" ref={providerButton} className={ui.provider} aria-label={`Provider: ${provider.title}`}
+          aria-expanded={open && providers} aria-controls={providerOptionsId}
+          onClick={() => setProviders(!providers)}>
+          {provider.icon ? <KickIcon name={provider.icon} /> : <span>{provider.title.slice(0, 1)}</span>}
+          <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
+            <title>Providers</title>
+            <path d="M3.25 4.875 6.5 8.125 9.75 4.875" fill="none" stroke="currentColor"
+              strokeWidth="1.08333" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </Rounded>}
+      <TextField radius={10} className={ui.search} ref={input} aria-label="Search models" placeholder="Search"
+        autoComplete="off" spellCheck={false} maxLength={200} value={search}
+        onChange={event => { setSearch(event.currentTarget.value); setProviders(false); setError(""); }} />
+    </div>
+    <div id={embedded ? "settings-model-options" : "kick-model-options"} className={ui.results} aria-busy={busy} ref={list} inert={providers}>
+      {open && <>
+        {error && <div className={ui.notice} role="alert">{error}</div>}
+        {catalog?.error && <div className={ui.notice} role="status">{catalog.error}</div>}
+        {rows.map(item => <Rounded key={providerId + "/" + item.id} radius={10}>
+          <button type="button" className={ui.row} title={item.id} aria-pressed={isActive && model.name === item.id}
+            disabled={busy} onClick={() => {
+              if (!isActive || item.id !== model.name) void save(item.id);
+            }}>{item.label}</button>
+        </Rounded>)}
+        {manual ? <Rounded radius={10}>
+          <button type="button" className={ui.row} disabled={busy} onClick={() => void save(query)}>{query}</button>
+        </Rounded> : !rows.length && !catalog?.error && <div className={ui.notice} role="status">
+          {catalog ? "No matching models" : "Loading models…"}
+        </div>}
+      </>}
+    </div>
+    {isActive && active && active.efforts.length > 1 && <EffortSlider key={providerId + "/" + model.name}
+      levels={active.efforts} effort={typeof saving === "string" ? saving : effort}
+      busy={busy} save={level => void save(model.name, level)} />}
+    <div className={ui.providerPopup} inert={!open || !providers}>
+      <Rounded radius={20}>
+        <fieldset id={providerOptionsId} className={ui.providers} aria-label="Providers">
+          {connections.map(item => <Rounded key={item.id} radius={10}>
+            <button type="button" className={ui.row} aria-pressed={providerId === item.id}
+              onClick={() => {
+                setBrowsing(item.id);
+                setError("");
+                setProviders(false);
+                if (providerId !== item.id) setSearch("");
+                input.current?.focus();
+              }}>
+              {item.icon && <KickIcon name={item.icon} />}{item.title}
+            </button>
+          </Rounded>)}
+        </fieldset>
+      </Rounded>
+    </div>
+  </>;
+
+  if (embedded) return <Rounded radius={24}><div ref={picker} className={`${ui.panel} ${ui.embedded}`} onKeyDown={onKeyDown}
+    onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setProviders(false);
+    }}>
+    {panel}
+  </div></Rounded>;
+
   return <div ref={picker} className={styles.modelControl} onKeyDown={onKeyDown}
     onBlur={event => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
@@ -191,61 +260,7 @@ export function ModelPicker({ model, connections, visible, onSaved }: Props) {
       </button>
     </Rounded>
     <Popover id="kick-model-picker" open={open} className={ui.panel} aria-label="Choose model" role="dialog">
-      <div className={ui.header}>
-        {provider && <Rounded radius={10}>
-          <button type="button" ref={providerButton} className={ui.provider} aria-label={`Provider: ${provider.title}`}
-            aria-expanded={open && providers} aria-controls="kick-provider-options"
-            onClick={() => setProviders(!providers)}>
-            {provider.icon ? <KickIcon name={provider.icon} /> : <span>{provider.title.slice(0, 1)}</span>}
-            <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
-              <title>Providers</title>
-              <path d="M3.25 4.875 6.5 8.125 9.75 4.875" fill="none" stroke="currentColor"
-                strokeWidth="1.08333" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-        </Rounded>}
-        <TextField radius={10} className={ui.search} ref={input} aria-label="Search models" placeholder="Search"
-          autoComplete="off" spellCheck={false} maxLength={200} value={search}
-          onChange={event => { setSearch(event.currentTarget.value); setProviders(false); setError(""); }} />
-      </div>
-      <div id="kick-model-options" className={ui.results} aria-busy={busy} ref={list} inert={providers}>
-        {open && <>
-          {error && <div className={ui.notice} role="alert">{error}</div>}
-          {catalog?.error && <div className={ui.notice} role="status">{catalog.error}</div>}
-          {rows.map(item => <Rounded key={providerId + "/" + item.id} radius={10}>
-            <button type="button" className={ui.row} title={item.id} aria-pressed={isActive && model.name === item.id}
-              disabled={busy} onClick={() => {
-                if (!isActive || item.id !== model.name) void save(item.id);
-              }}>{item.label}</button>
-          </Rounded>)}
-          {manual ? <Rounded radius={10}>
-            <button type="button" className={ui.row} disabled={busy} onClick={() => void save(query)}>{query}</button>
-          </Rounded> : !rows.length && !catalog?.error && <div className={ui.notice} role="status">
-            {catalog ? "No matching models" : "Loading models…"}
-          </div>}
-        </>}
-      </div>
-      {isActive && active && active.efforts.length > 1 && <EffortSlider key={providerId + "/" + model.name}
-        levels={active.efforts} effort={typeof saving === "string" ? saving : effort}
-        busy={busy} save={level => void save(model.name, level)} />}
-      <div className={ui.providerPopup} inert={!open || !providers}>
-        <Rounded radius={20}>
-          <fieldset id="kick-provider-options" className={ui.providers} aria-label="Providers">
-            {connections.map(item => <Rounded key={item.id} radius={10}>
-              <button type="button" className={ui.row} aria-pressed={providerId === item.id}
-                onClick={() => {
-                  setBrowsing(item.id);
-                  setError("");
-                  setProviders(false);
-                  if (providerId !== item.id) setSearch("");
-                  input.current?.focus();
-                }}>
-                {item.icon && <KickIcon name={item.icon} />}{item.title}
-              </button>
-            </Rounded>)}
-          </fieldset>
-        </Rounded>
-      </div>
+      {panel}
     </Popover>
   </div>;
 }
