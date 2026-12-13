@@ -1,0 +1,139 @@
+.item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+  gap: 5px;
+  -webkit-touch-callout: none;
+}
+
+.item[data-side="user"] {
+  align-items: flex-end;
+}
+
+.item:focus-visible {
+  outline: 2px solid rgb(77 0 255 / 10%);
+  outline-offset: 2px;
+}
+
+.badges, .menu .reactions button {
+  font-family: "Kick Color Reactions", system-ui, sans-serif;
+  font-weight: 400;
+}
+
+.badges {
+  position: absolute;
+  display: flex;
+  z-index: 1;
+  bottom: -5px;
+  right: -5px;
+  user-select: none;
+  font-size: 20px;
+  line-height: 20px;
+}
+
+.badges > span {
+  width: 20px;
+  text-align: center;
+  transform: rotate(-6deg);
+}
+
+.item[data-side="user"] .badges {
+  right: auto;
+  left: -5px;
+}
+
+.item[data-side="user"] .badges > span {
+  transform: rotate(6deg);
+}
+
+.menu {
+  position: fixed;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 209px;
+  gap: 5px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  outline: none;
+  user-select: none;
+}
+
+.menu[data-side="user"] {
+  align-items: flex-end;
+}
+
+.reactions, .options {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  padding: 5px;
+  border: 1px dashed var(--frame-line);
+  background: var(--paper);
+  box-shadow: inset 0 -1px rgb(0 0 0 / 5%);
+}
+
+.options {
+  flex-direction: column;
+  width: 100%;
+}
+
+.menu button {
+  border: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 35px;
+  padding: 0 10px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease-out;
+}
+
+.menu .reactions button {
+  justify-content: center;
+  width: 39px;
+  height: 39px;
+  font-size: 20px;
+  line-height: 20px;
+}
+
+.menu button:disabled {
+  cursor: default;
+}
+
+.menu button:enabled:hover, .menu button:focus-visible {
+  background: var(--surface);
+}
+
+.menu button[aria-checked="true"] {
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .menu {
+    animation: menu-in 160ms cubic-bezier(0.337, 0.723, 0.064, 1);
+  }
+
+  .badges > span {
+    animation: appear 120ms ease-out;
+  }
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--menu-from-y));
+  }
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}

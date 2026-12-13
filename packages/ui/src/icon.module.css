@@ -12,6 +12,10 @@
 .icon[data-icon="kick"] { mask-image: url("./icons/kick.svg"); }
 .icon[data-icon="teams"] { mask-image: url("./icons/teams.svg"); }
 .icon[data-icon="saves"] { mask-image: url("./icons/saves.svg"); }
+.icon[data-icon="reply"] { mask-image: url("./icons/reply.svg"); }
+.icon[data-icon="copy"] { mask-image: url("./icons/copy.svg"); }
+.icon[data-icon="edit"] { mask-image: url("./icons/edit.svg"); }
+.icon[data-icon="delete"] { mask-image: url("./icons/delete.svg"); }
 .icon[data-icon="computer"] { mask-image: url("./icons/computer.svg"); }
 .icon[data-icon="openai"] { mask-image: url("./icons/openai.svg"); }
 .icon[data-icon="claude"] { mask-image: url("./icons/claude.svg"); }

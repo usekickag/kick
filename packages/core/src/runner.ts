@@ -18,7 +18,7 @@ import { chatMessageProtocol, kickMessagingExample, kickVoice, silentReply } fro
 import type { ModelDriver, ModelSelection, ModelStep } from "./model.ts";
 import { dispatchDue, failTask, finishTask, taskForRun, taskResult } from "./schedules.ts";
 import { taskInstructions } from "./tasks.ts";
-import { definitions, executeTool, silenceInput } from "./tools.ts";
+import { definitions, executeTool, reactionContext, reactionInput, silenceInput } from "./tools.ts";
 import type { VirtualClient } from "./tools.ts";
 
 const instructions = `When the user changes direction, incorporate it in the current task. A tool call may have already finished, so describe completed effects honestly.
@@ -172,7 +172,7 @@ export class Runner {
             : "The Direct bridge is offline. For host work, ask the user to start the bridge and grant Direct time in the web composer, then message you to continue.";
         const system = "Your agent name is " + JSON.stringify(agentName) + ".\n"
           + (personal ? kickVoice + "\n" : "Be conversational and direct.\n") + (task ? "" : chatMessageProtocol) + "\n" + instructions
-          + (run.origin === "manual" ? "\n" + silentReply : "")
+          + (run.origin === "manual" ? "\n" + silentReply + "\n" + reactionContext(db, run) : "")
           + (silence ? "\nThe previous user turn was intentionally silent. Its one-off silence request is complete. Respond normally to the new turn." : "")
           + (personal && !task ? "\n" + kickMessagingExample : "")
           + (run.origin !== "agent" ? "\n" + taskInstructions(db, task) : "")
@@ -229,7 +229,9 @@ export class Runner {
           finishSilently(db, run, input.data.includeNext);
           return;
         }
-        if (!task && !steering && answer.text.trim()) publish(answer.calls.length ? "message" : "result", answer.text.trim());
+        const onlyReaction = run.origin === "manual" && answer.calls.length === 1 && answer.calls[0].toolName === "react_to_message"
+          && reactionInput.safeParse(answer.calls[0].input).data?.only;
+        if (!task && !steering && !onlyReaction && answer.text.trim()) publish(answer.calls.length ? "message" : "result", answer.text.trim());
         if (!answer.calls.length) {
           if (steering) continue;
           if (!answer.text.trim()) publishDelegationReplies();
@@ -253,6 +255,7 @@ export class Runner {
           } else {
             db.event(run.conversation_id, run.id, "tool.started", { name: call.toolName, callId: call.toolCallId });
             if (call.toolName === "ask_agent" || call.toolName === "delegate_tasks") this.consulting.add(run.id);
+            let finishWithReaction = false;
             try {
               const output = await executeTool({
                 db, run, virtual, signal, publish, name: call.toolName, id: call.toolCallId, input: call.input,
@@ -260,6 +263,7 @@ export class Runner {
               });
               result = output.value;
               waiting = output.waiting;
+              finishWithReaction = !!output.reactionOnly && answer.calls.length === 1;
               for (const reply of output.delegatedResults ?? []) delegated.set(reply.exchangeId, reply);
             } catch (error) {
               signal.throwIfAborted();
@@ -269,6 +273,10 @@ export class Runner {
               this.consulting.delete(run.id);
             }
             db.event(run.conversation_id, run.id, "tool.finished", { name: call.toolName, callId: call.toolCallId });
+            if (finishWithReaction && !hasGuidance(db, run)) {
+              db.transaction(() => setRunState(db, run, "completed"));
+              return;
+            }
           }
           outputs.push({
             type: "tool-result", toolCallId: call.toolCallId, toolName: call.toolName,

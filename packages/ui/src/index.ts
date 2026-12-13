@@ -10,3 +10,5 @@ export { Rounded } from "./rounded";
 export type { RoundedProps } from "./rounded";
 export { TextField } from "./text-field";
 export type { TextFieldProps } from "./text-field";
+export { WarningDialog } from "./warning-dialog";
+export type { WarningDialogProps } from "./warning-dialog";

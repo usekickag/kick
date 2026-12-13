@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Rounded } from "@kick/ui";
 import styles from "./attachment-stack.module.css";
 
@@ -51,12 +51,27 @@ export function AttachmentStack(props: Props) {
   const [expanded, setExpanded] = useState(false);
   const stack = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
   const count = files.length;
-  const open = expanded && count > 0;
+  const singleDownload = !draft && count === 1;
+  const open = singleDownload || (expanded && count > 0);
+
+  function removePreview(event: MouseEvent<HTMLButtonElement>) {
+    if (!draft || open || event.button !== 2 || !strip.current || !window.matchMedia("(hover: hover)").matches) return;
+    // The toggle covers the inert hover strip. Hit-test only the five visible tiles as they move.
+    const index = Array.from(strip.current.children).slice(0, 5).findIndex(tile => {
+      const { left, right, top, bottom } = tile.getBoundingClientRect();
+      return event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom;
+    });
+    const file = props.files[index];
+    if (!file || !isPhoto(file.name)) return;
+    event.preventDefault();
+    props.remove(file);
+  }
 
   useEffect(() => {
     if (!count) setExpanded(false);
-    if (!open) return;
+    if (!open || singleDownload) return;
     function dismiss(event: PointerEvent) {
       if (!draft && !stack.current?.contains(event.target as Node)) setExpanded(false);
     }
@@ -71,7 +86,7 @@ export function AttachmentStack(props: Props) {
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", onEscape);
     };
-  }, [open, count, draft]);
+  }, [open, count, draft, singleDownload]);
 
   const copies = new Map<string, number>();
   return <div ref={stack} className={draft ? styles.draft : styles.sent}
@@ -79,12 +94,12 @@ export function AttachmentStack(props: Props) {
     style={{ "--count": count, "--stack-width": count === 1 ? "48px" : "67.26px" } as CSSProperties}>
     {draft && props.children}
     {count > 0 && <>
-      <button ref={toggle} type="button" className={styles.toggle}
+      {!singleDownload && <button ref={toggle} type="button" className={styles.toggle}
         aria-label={open ? "Collapse attachments" : `Expand ${count} ${count === 1 ? "attachment" : "attachments"}`}
-        aria-expanded={open} onClick={() => setExpanded(!open)}>
+        aria-expanded={open} onClick={() => setExpanded(!open)} onContextMenu={draft ? removePreview : undefined}>
         {draft && <Rounded radius={3}><span className={styles.close}><Cross size={13} /></span></Rounded>}
-      </button>
-      <div className={styles.strip} inert={!open}>
+      </button>}
+      <div ref={strip} className={styles.strip} inert={!open}>
         {files.map((file, index) => {
           const name = typeof file === "string" ? file.split("/").pop()!.replace(/^\d+-/, "") : file.name;
           const slot = count === 2 && index === 1 ? 2 : Math.min(index, 2);

@@ -3,6 +3,7 @@ import { personalAgentId } from "./database.ts";
 import type { Db } from "./database.ts";
 import { HttpError } from "./http.ts";
 import { addToProject, project } from "./projects.ts";
+import type { Reaction } from "./reactions.ts";
 
 export type RunStatus = "queued" | "running" | "waiting" | "completed" | "failed" | "stopped" | "interrupted";
 export type Run = {
@@ -27,7 +28,9 @@ export type Message = {
   skill_id: string | null;
   author_agent_id: string | null;
 };
-export type SnapshotMessage = Message & { created_at: number; seen_at: number | null };
+export type SnapshotMessage = Message & {
+  created_at: number; seen_at: number | null; user_reaction: Reaction | null; agent_reaction: Reaction | null;
+};
 export type AgentChat = { id: string; title: string; created_at: number; agent_id: string };
 export type IncomingMessage = { id: string; text: string; mode: "steer" | "followup"; skillId?: string };
 
@@ -254,6 +257,38 @@ export function takeGuidance(db: Db, run: Run) {
   });
 }
 
+export function react(db: Db, room: string, seq: number, actor: "user" | "agent", reaction: Reaction | null) {
+  db.transaction(() => {
+    const message = db.get<Message>("SELECT * FROM messages WHERE seq = ? AND conversation_id = ?", seq, room);
+    if (!message) throw new HttpError(404, "Message not found");
+    const column = actor === "user" ? "user_reaction" : "agent_reaction";
+    db.run(`INSERT INTO message_reactions(message_seq, ${column}, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(message_seq) DO UPDATE SET ${column} = excluded.${column}, updated_at = excluded.updated_at`,
+      seq, reaction, db.clock());
+    if (!reaction) db.run(`DELETE FROM message_reactions WHERE message_seq = ?
+      AND user_reaction IS NULL AND agent_reaction IS NULL`, seq);
+    db.event(room, message.run_id, "message.reaction", { seq, actor, reaction });
+  });
+}
+
+export function deleteMessage(db: Db, room: string, seq: number) {
+  db.transaction(() => {
+    const message = db.get<Message>("SELECT * FROM messages WHERE seq = ? AND conversation_id = ?", seq, room);
+    if (!message) throw new HttpError(404, "Message not found");
+    if (db.get("SELECT 1 FROM runs WHERE id = ? AND status IN ('queued','running','waiting')", message.run_id)) {
+      throw new HttpError(409, "Stop this turn before deleting its messages.");
+    }
+    if (db.get("SELECT 1 FROM project_requests WHERE message_id = ?", message.id)) {
+      throw new HttpError(409, "This message is linked to a project request.");
+    }
+    if (message.kind === "prompt") db.run("UPDATE runs SET prompt = '' WHERE id = ?", message.run_id);
+    db.run(`DELETE FROM events WHERE run_id = ? AND type = 'message.created' AND json_extract(data, '$.id') = ?`,
+      message.run_id, message.id);
+    db.run("DELETE FROM messages WHERE seq = ?", seq);
+    db.event(room, message.run_id, "message.deleted", { seq });
+  });
+}
+
 export function snapshot(db: Db, roomId: string) {
   return db.transaction(() => {
     const chat = conversation(db, roomId);
@@ -261,13 +296,14 @@ export function snapshot(db: Db, roomId: string) {
       conversation: chat,
       cursor: db.get<{ id: number }>("SELECT coalesce(max(id), 0) as id FROM events WHERE conversation_id = ?", chat.id)!.id,
       // Reuse the first pickup event, including for chats from before receipts existed.
-      messages: db.all<SnapshotMessage>(`SELECT m.*, CASE
+      messages: db.all<SnapshotMessage>(`SELECT m.*, mr.user_reaction, mr.agent_reaction, CASE
         WHEN m.role = 'user' AND m.author_agent_id IS NULL THEN (
           SELECT e.created_at FROM events e WHERE e.run_id = m.run_id AND (
             (m.kind = 'prompt' AND e.type = 'run.running') OR
             (m.kind = 'steer' AND e.type = 'steering.applied' AND json_extract(e.data, '$.messageId') = m.id)
           ) ORDER BY e.id LIMIT 1
-        ) END AS seen_at FROM messages m WHERE m.conversation_id = ? ORDER BY m.seq`, chat.id),
+        ) END AS seen_at FROM messages m LEFT JOIN message_reactions mr ON mr.message_seq = m.seq
+        WHERE m.conversation_id = ? ORDER BY m.seq`, chat.id),
       runs: db.all(`SELECT id, conversation_id, status, origin, prompt, skill_id, stop_requested, created_at, finished_at, error
         FROM runs WHERE conversation_id = ? AND (origin <> 'schedule' OR
           (status = 'completed' AND EXISTS (SELECT 1 FROM messages m WHERE m.run_id = runs.id AND m.role = 'assistant')))

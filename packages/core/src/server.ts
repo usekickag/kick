@@ -7,7 +7,7 @@ import { z } from "zod";
 import { bridgeAuthentication } from "./bridge-auth.ts";
 import type { Db } from "./database.ts";
 import {
-  agentConversation, conversation, createTeamAgent, personalConversation, requestStop, searchMessages, snapshot, submit, submitToProject,
+  agentConversation, conversation, createTeamAgent, deleteMessage, personalConversation, react, requestStop, searchMessages, snapshot, submit, submitToProject,
 } from "./chat.ts";
 import { personalAgentId } from "./database.ts";
 import {
@@ -21,6 +21,7 @@ import { getSkill, saveMemory, saveSkill } from "./knowledge.ts";
 import type { ModelInfo, ModelSelection } from "./model.ts";
 import { effortLevels, modelId } from "./model-catalog.ts";
 import { providerId } from "./model-providers.ts";
+import { reactions } from "./reactions.ts";
 import { addToProject, createProject, project, projectMembers, setOrchestrator } from "./projects.ts";
 import { editSchedule, newSchedule, scheduleHistory, taskFields } from "./schedules.ts";
 import type { VirtualClient } from "./tools.ts";
@@ -196,15 +197,17 @@ export function app({ db, virtual, apiToken, bridgeToken, browserToken = secret(
     }
     if (area === "model" && !key && method === "PATCH") {
       if (!models) throw new HttpError(409, "Model selection is unavailable.");
-      const { name, effort, providerId: requested } = await input(req, z.object({
+      const { name, effort: requestedEffort, providerId: requested } = await input(req, z.object({
         name: modelId, effort: z.enum(effortLevels).optional(), providerId: providerId.optional(),
       }));
       const id = requested ?? models.info().providerId;
       const provider = models.providers.find(item => item.id === id);
       if (!provider) throw new HttpError(400, "Unknown model provider.");
+      let effort = requestedEffort;
       if (!provider.manual || effort) {
         const entry = (await models.catalog(id)).find(item => item.id === name);
         if (!entry) throw new HttpError(400, "This model isn’t available for your key.");
+        if (entry.defaultEffort === "on" || entry.defaultEffort === "off") effort ??= entry.defaultEffort;
         if (effort && !entry.efforts.includes(effort)) {
           throw new HttpError(400, "This model doesn’t support that effort level.");
         }
@@ -260,6 +263,16 @@ export function app({ db, virtual, apiToken, bridgeToken, browserToken = secret(
         send(res, 200, db.all("SELECT * FROM agent_exchanges WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 100", key));
         return;
       }
+    } else if (area === "personal" && key === "messages" && action && (method === "PATCH" || method === "DELETE")) {
+      const seq = checked(action, z.coerce.number().int().positive());
+      const room = personalConversation(db).id;
+      if (method === "DELETE") deleteMessage(db, room, seq);
+      else {
+        const { reaction } = await input(req, z.object({ reaction: z.enum(reactions).nullable() }).strict());
+        react(db, room, seq, "user", reaction);
+      }
+      send(res, 200, { ok: true });
+      return;
     } else if (area === "personal" && !action) {
       if (method === "GET" && !key) {
         send(res, 200, { ...snapshot(db, personalConversation(db).id), model: models?.info() ?? model ?? null,

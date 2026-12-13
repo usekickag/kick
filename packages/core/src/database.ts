@@ -60,6 +60,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS messages_search USING fts5(text, content='mes
 CREATE TRIGGER IF NOT EXISTS messages_search_insert AFTER INSERT ON messages BEGIN
   INSERT INTO messages_search(rowid, text) VALUES (new.seq, new.text);
 END;
+CREATE TRIGGER IF NOT EXISTS messages_search_delete AFTER DELETE ON messages BEGIN
+  INSERT INTO messages_search(messages_search, rowid, text) VALUES ('delete', old.seq, old.text);
+END;
+CREATE TABLE IF NOT EXISTS message_reactions (
+  message_seq INTEGER PRIMARY KEY REFERENCES messages(seq) ON DELETE CASCADE,
+  user_reaction TEXT, agent_reaction TEXT, updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL REFERENCES conversations(id),
   run_id TEXT, type TEXT NOT NULL, data TEXT NOT NULL, created_at INTEGER NOT NULL

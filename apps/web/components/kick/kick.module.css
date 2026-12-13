@@ -23,7 +23,7 @@
   overflow: hidden;
   background: linear-gradient(180deg, rgb(77 0 255 / 2%), transparent 14%), #fafafa;
   color: #000;
-  font: 500 15px / 19px "Funnel Sans Variable", system-ui, sans-serif;
+  font: 500 15px / 19px var(--kick-font);
 }
 
 .workspace *, .workspace *::before, .workspace *::after {
@@ -225,6 +225,7 @@
 
 .timestamp {
   margin-top: -2px;
+  margin-inline: 4px;
   color: rgb(0 0 0 / 40%);
   font-size: 12px;
   line-height: 15px;

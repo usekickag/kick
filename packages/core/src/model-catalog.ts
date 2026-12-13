@@ -2,7 +2,9 @@ import { z } from "zod";
 import { HttpError } from "./http.ts";
 
 export const modelId = z.string().trim().min(1).max(200).regex(/^[^\p{Cc}]+$/u);
-export const effortLevels = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const providerEfforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+// Off and On are local slider choices, never values for the provider's effort field.
+export const effortLevels = [...providerEfforts, "off", "on"] as const;
 export type Effort = typeof effortLevels[number];
 export type CatalogModel = { id: string; label: string; efforts: Effort[]; defaultEffort?: Effort; imageInput?: boolean };
 
@@ -32,10 +34,14 @@ export function parseCatalog(payload: unknown, router: boolean): CatalogModel[] 
     if (models.has(id) || (router && id.endsWith(":batch"))) continue;
     if (supported_parameters && !supported_parameters.includes("tools")) continue;
     if (architecture?.output_modalities && !architecture.output_modalities.includes("text")) continue;
-    const efforts = effortLevels.filter(level => reasoning?.supported_efforts?.includes(level)
+    const toggle = router && reasoning?.mandatory === false && !reasoning.supported_efforts?.length
+      && supported_parameters?.includes("reasoning");
+    const efforts: Effort[] = toggle ? ["off", "on"] : providerEfforts.filter(level => reasoning?.supported_efforts?.includes(level)
       && !(level === "none" && reasoning.mandatory));
     const preferred = reasoning?.default_enabled === false && efforts.includes("none") ? "none" : reasoning?.default_effort;
-    const defaultEffort = efforts.find(level => level === preferred);
+    // OpenRouter omits default_enabled for MiMo V2.6, which enables thinking by default.
+    const enabled = reasoning?.default_enabled ?? /^xiaomi\/mimo-v2\.6-(flash|pro)(-|:|$)/.test(id);
+    const defaultEffort = toggle ? (enabled ? "on" : "off") : efforts.find(level => level === preferred);
     const label = router ? name?.replace(/^[^:]+:\s+/, "") : name;
     models.set(id, {
       id, label: label?.trim().slice(0, 200) || id, efforts, defaultEffort,

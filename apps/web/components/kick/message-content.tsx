@@ -12,7 +12,7 @@ import { artifactHref, artifactRoute, AttachmentStack, isPhoto } from "./attachm
 import styles from "./kick.module.css";
 
 declare module "hast" {
-  interface ElementData { attachments?: string[] }
+  interface ElementData { attachments?: string[]; firstBubble?: boolean }
 }
 
 const attachment = /^Attached file: (uploads\/[\da-f-]{36}\/\d+-[^/]+)$/i;
@@ -79,6 +79,7 @@ function separateBlocks() {
     }
     if (files.size) bubbles.push({ type: "element", tagName: "figure", properties: {}, children: [],
       data: { attachments: [...files] } });
+    if (bubbles[0]) bubbles[0].data = { ...bubbles[0].data, firstBubble: true };
     tree.children = bubbles;
   };
 }
@@ -133,13 +134,17 @@ const components: Components = {
   table: MarkdownTable,
 };
 
-export const MessageContent = memo(function MessageContent({ text, formatted, enter }: {
-  text: string; formatted: boolean; enter: boolean;
+export const MessageContent = memo(function MessageContent({ text, formatted, enter, badge }: {
+  text: string; formatted: boolean; enter: boolean; badge?: ReactNode;
 }) {
   if (formatted) {
     return <Markdown components={{ ...components,
-      div: ({ children }) => <MessageBubble formatted enter={enter}>{children}</MessageBubble>,
-      figure: ({ node }) => node?.data?.attachments && <AttachmentStack side="agent" files={node.data.attachments} enter={enter} />,
+      div: ({ node, children }) => <MessageBubble formatted enter={enter}
+        accessory={node?.data?.firstBubble && badge}>{children}</MessageBubble>,
+      figure: ({ node }) => node?.data?.attachments && <>
+        <AttachmentStack side="agent" files={node.data.attachments} enter={enter} />
+        {node.data.firstBubble && badge}
+      </>,
     }}
       remarkPlugins={[remarkGfm, remarkBreaks]} rehypePlugins={[separateBlocks]}
       urlTransform={(url, key) => key === "href" ? safeLink(url) : ""} skipHtml>{text}</Markdown>;
@@ -153,7 +158,7 @@ export const MessageContent = memo(function MessageContent({ text, formatted, en
   }
   const body = lines.join("\n");
   return <>
-    {!!body.trim() && <MessageBubble tone="user" enter={enter}>{body}</MessageBubble>}
+    {body.trim() ? <MessageBubble tone="user" enter={enter} accessory={badge}>{body}</MessageBubble> : badge}
     {files.length > 0 && <AttachmentStack side="user" files={files} enter={enter} />}
   </>;
 });

@@ -8,7 +8,7 @@ import type { ModelMessage } from "ai";
 import { Db } from "../src/database.ts";
 import {
   addMessage, agentConversation, claimRun, createTeamAgent, history, personalConversation,
-  recoverRuns, searchMessages, setRunState, snapshot, submit, takeGuidance,
+  react, recoverRuns, searchMessages, setRunState, snapshot, submit, takeGuidance,
 } from "../src/chat.ts";
 import { availableGrant, claimCommand, getCommandResult, hello, newGrant, queueHostCommand, reportCommand, tickDirect } from "../src/direct.ts";
 import { explicitMemory, memoryContext, saveMemory, saveSkill } from "../src/knowledge.ts";
@@ -134,6 +134,46 @@ test("steering supersedes unstarted tool calls and preserves separate assistant 
   assert.equal(db.get<{ status: string }>("SELECT status FROM runs WHERE id = ?", run.id)?.status, "completed");
   assert.ok(db.get("SELECT id FROM events WHERE type = 'steering.applied' AND run_id = ?", run.id));
   db.raw.close();
+});
+
+test("Kick can react as its whole reply and sees user feedback without triggering another turn", async t => {
+  const db = new Db(":memory:");
+  t.after(() => db.raw.close());
+  const room = personalConversation(db).id;
+  const input = (text: string) => submit(db, room, { id: randomUUID(), text, mode: "steer" });
+  input("Acknowledge this with a check mark");
+  let calls = 0;
+  const runner = new Runner(db, async ({ system, tools }) => {
+    calls++;
+    assert.ok(tools.react_to_message);
+    if (calls === 1) return {
+      text: "This must stay hidden.", messages: [],
+      calls: [{ toolName: "react_to_message", toolCallId: "check", input: { reaction: "✅", only: true } }],
+    };
+    assert.match(system, /"user_reaction":"👍"/);
+    assert.match(system, /"agent_reaction":"✅"/);
+    return { text: "Got it.", messages: [], calls: [] };
+  }, new VirtualClient("http://unused", "", false));
+  const run = claimRun(db)!;
+  await runner.perform(run, AbortSignal.timeout(3000));
+  const chat = snapshot(db, room);
+  assert.equal(chat.messages.length, 1);
+  assert.equal(chat.messages[0].agent_reaction, "✅");
+  assert.equal(db.get<{ status: string }>("SELECT status FROM runs WHERE id = ?", run.id)?.status, "completed");
+  react(db, room, chat.messages[0].seq, "user", "👍");
+  runner.tick();
+  assert.equal(calls, 1);
+  assert.equal(snapshot(db, room).messages.length, 1);
+  // Feedback on an older message still reaches the model outside the recent message window.
+  for (let i = 0; i < 10; i++) {
+    input("Later message " + i);
+    setRunState(db, claimRun(db)!, "completed");
+  }
+  react(db, room, chat.messages[0].seq, "user", "👍");
+  input("What feedback did I leave?");
+  await runner.perform(claimRun(db)!, AbortSignal.timeout(3000));
+  assert.equal(snapshot(db, room).messages.at(-1)?.text, "Got it.");
+  assert.equal(calls, 2);
 });
 
 test("Kick sends distinct chat bubbles in order without repeating one as the final result", async () => {

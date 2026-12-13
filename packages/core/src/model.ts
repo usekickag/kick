@@ -34,12 +34,16 @@ function createDriver(connection: Provider, name: string | undefined, effort?: E
   const { type: provider, baseURL, apiKey, router } = connection;
   if (!name) throw new Error("Set KICK_MODEL in .env to a model that supports tools");
   if ((provider === "openai" || router) && !apiKey) throw new Error("Set the model provider API key in .env");
-  const model = provider === "openai"
+  const toggle = effort === "on" || effort === "off";
+  if (toggle && !router) throw new Error("Reasoning toggles require OpenRouter");
+  const reasoning = toggle ? { enabled: effort === "on" } : { effort };
+  const nativeOpenAI = provider === "openai" && !toggle;
+  const model = nativeOpenAI
     ? createOpenAI({ apiKey, baseURL, fetch: providerFetch })(name)
     : createOpenAICompatible({
       name: "kick-compatible", baseURL, apiKey, fetch: providerFetch,
       transformRequestBody: effort ? body => ({
-        ...body, ...(router ? { reasoning: { effort } } : { reasoning_effort: effort }),
+        ...body, ...(router ? { reasoning } : { reasoning_effort: effort }),
       }) : undefined,
     })(name);
   return async ({ system, messages, tools, signal, onTextDelta }) => {
@@ -58,7 +62,7 @@ function createDriver(connection: Provider, name: string | undefined, effort?: E
 
     const options = {
       model, system, messages, tools: definitions, maxRetries: 0,
-      providerOptions: provider === "openai" && effort ? { openai: { reasoningEffort: effort } } : undefined,
+      providerOptions: nativeOpenAI && effort ? { openai: { reasoningEffort: effort } } : undefined,
       abortSignal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
     };
     if (onTextDelta) {
