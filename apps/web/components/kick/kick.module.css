@@ -11,6 +11,7 @@
   --workspace-inset: 20px;
   --composer-top-padding: 20px;
   --composer-motion: 110ms;
+  --menu-motion: 160ms cubic-bezier(0.337, 0.723, 0.064, 1);
   --workspace-side: 16px;
   box-sizing: border-box;
   height: 100dvh;
@@ -293,21 +294,39 @@
   justify-content: space-between;
   gap: 4px;
   position: relative;
-}
-
-.controls {
-  transition: opacity var(--composer-motion) ease-in, transform var(--composer-motion) ease-in,
-    visibility var(--composer-motion);
+  transition: visibility var(--composer-motion);
 }
 
 .controls[data-hidden] {
   visibility: hidden;
-  opacity: 0;
   pointer-events: none;
 }
 
-.controls[data-hidden] {
-  transform: translateY(9px);
+@media (prefers-reduced-motion: no-preference) {
+  .controls .control {
+    --button-motion: var(--composer-motion) ease-in;
+    transition: opacity var(--button-motion), transform var(--button-motion);
+  }
+
+  .controls:not([data-hidden]) .options .control {
+    --button-motion: var(--menu-motion);
+  }
+
+  .controls[data-hidden] .control {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+
+  .controls[data-hidden] .options .control {
+    transform: translateY(10px);
+  }
+
+  @starting-style {
+    .options .control {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
 }
 
 .iconControl {
