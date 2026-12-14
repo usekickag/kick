@@ -146,6 +146,19 @@
   gap: 8px;
 }
 
+.providersPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+}
+
+.providersPanel > :first-child {
+  flex: 1;
+  min-height: 0;
+}
+
 .group h3 {
   font: inherit;
   font-size: 20px;

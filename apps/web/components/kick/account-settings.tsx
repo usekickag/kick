@@ -58,13 +58,9 @@ export function ProviderSettings() {
   }
 
   const model = settings?.model;
-  const active = settings?.providers.find(p => p.id === model?.providerId);
-  return <section className={styles.profile} aria-label="Providers & Models">
-    <div className={styles.group}>
-      <h3>Providers & Models</h3>
-      {model && <span className={styles.hint}>{model.name ? active?.title + " · " + model.name : "Choose a model"}</span>}
-    </div>
+  return <section className={styles.providersPanel} aria-label="Providers & Models">
     {settings && (editing ? <form method="post" className={styles.group} onSubmit={saveKey}>
+      <h3>Providers & Models</h3>
       <div className={styles.presets}>
         {settings.presets.map(({ id, title }) => <Rounded key={id} radius={10}>
           <button type="button" className={styles.row} aria-pressed={preset === id} disabled={busy}
@@ -82,12 +78,13 @@ export function ProviderSettings() {
       </div>
     </form> : <>
       {model && <ModelPicker embedded visible initialProvider={browsing} model={model} connections={settings.providers}
+        action={<ActionButton onClick={() => { setEditing(true); setNotice(""); }}>Add or replace API key</ActionButton>}
         onSaved={selection => {
           setSettings({ ...settings, model: selection });
           setBrowsing(selection.providerId);
           setNotice("");
         }} />}
-      <ActionButton onClick={() => { setEditing(true); setNotice(""); }}>Add or replace API key</ActionButton>
+      {!model && <ActionButton onClick={() => { setEditing(true); setNotice(""); }}>Add or replace API key</ActionButton>}
     </>)}
     {error && <span role="alert">{error}</span>}
     {notice && <span className={styles.hint} role="status">{notice}</span>}

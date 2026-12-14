@@ -6,7 +6,14 @@ const providerEfforts = ["none", "minimal", "low", "medium", "high", "xhigh", "m
 // Off and On are local slider choices, never values for the provider's effort field.
 export const effortLevels = [...providerEfforts, "off", "on"] as const;
 export type Effort = typeof effortLevels[number];
-export type CatalogModel = { id: string; label: string; efforts: Effort[]; defaultEffort?: Effort; imageInput?: boolean };
+export type CatalogModel = {
+  id: string;
+  label: string;
+  efforts: Effort[];
+  defaultEffort?: Effort;
+  imageInput?: boolean;
+  free?: boolean;
+};
 
 const entry = z.object({
   id: modelId,
@@ -22,6 +29,10 @@ const entry = z.object({
     default_enabled: z.boolean().optional(),
     mandatory: z.boolean().optional(),
   }).optional().catch(undefined),
+  pricing: z.object({
+    prompt: z.string().optional(),
+    completion: z.string().optional(),
+  }).optional().catch(undefined),
 });
 
 export function parseCatalog(payload: unknown, router: boolean): CatalogModel[] {
@@ -30,7 +41,7 @@ export function parseCatalog(payload: unknown, router: boolean): CatalogModel[] 
   for (const item of data) {
     const parsed = entry.safeParse(item);
     if (!parsed.success) continue;
-    const { id, name, supported_parameters, architecture, reasoning } = parsed.data;
+    const { id, name, supported_parameters, architecture, reasoning, pricing } = parsed.data;
     if (models.has(id) || (router && id.endsWith(":batch"))) continue;
     if (supported_parameters && !supported_parameters.includes("tools")) continue;
     if (architecture?.output_modalities && !architecture.output_modalities.includes("text")) continue;
@@ -43,9 +54,12 @@ export function parseCatalog(payload: unknown, router: boolean): CatalogModel[] 
     const enabled = reasoning?.default_enabled ?? /^xiaomi\/mimo-v2\.6-(flash|pro)(-|:|$)/.test(id);
     const defaultEffort = toggle ? (enabled ? "on" : "off") : efforts.find(level => level === preferred);
     const label = router ? name?.replace(/^[^:]+:\s+/, "") : name;
+    const prices = [pricing?.prompt, pricing?.completion].filter((price): price is string => price !== undefined);
+    const free = prices.length > 0 && prices.every(price => price.trim() !== "" && Number(price) === 0);
     models.set(id, {
       id, label: label?.trim().slice(0, 200) || id, efforts, defaultEffort,
       ...(architecture?.input_modalities && { imageInput: architecture.input_modalities.includes("image") }),
+      ...(free && { free }),
     });
   }
   return [...models.values()];

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { KickIcon, Popover, Rounded, TextField } from "@kick/ui";
 import type { ModelInfo } from "../../../../packages/core/src/model.ts";
 import type { CatalogModel, Effort } from "../../../../packages/core/src/model-catalog.ts";
@@ -18,12 +18,13 @@ type Props = {
   visible: boolean;
   embedded?: boolean;
   initialProvider?: string;
+  action?: ReactNode;
   onSaved: (selection: ModelInfo) => void;
 };
 
 type Catalog = { items: CatalogModel[]; expires: number; error?: string };
 
-export function ModelPicker({ model, connections, visible, onSaved, embedded = false, initialProvider }: Props) {
+export function ModelPicker({ model, connections, visible, onSaved, embedded = false, initialProvider, action }: Props) {
   const [open, setOpen] = useState(embedded);
   const [providers, setProviders] = useState(false);
   const [browsing, setBrowsing] = useState(initialProvider);
@@ -175,41 +176,55 @@ export function ModelPicker({ model, connections, visible, onSaved, embedded = f
   }
 
   const providerOptionsId = embedded ? "settings-provider-options" : "kick-provider-options";
+  const providerButtonNode = provider && <Rounded radius={embedded ? 62 : 10}>
+    <button type="button" ref={providerButton} className={ui.provider} data-embedded={embedded || undefined}
+      aria-label={`Provider: ${provider.title}`} aria-expanded={open && providers} aria-controls={providerOptionsId}
+      onClick={() => setProviders(!providers)}>
+      {provider.icon ? <KickIcon name={provider.icon} /> : <span>{provider.title.slice(0, 1)}</span>}
+      {embedded && <span className={ui.providerName}>{provider.title}</span>}
+      <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
+        <title>Providers</title>
+        <path d="M3.25 4.875 6.5 8.125 9.75 4.875" fill="none" stroke="currentColor"
+          strokeWidth="1.08333" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  </Rounded>;
+  const searchField = <TextField radius={embedded ? 20 : 10} className={ui.search} ref={input} aria-label="Search models" placeholder="Search"
+    autoComplete="off" spellCheck={false} maxLength={200} value={search}
+    onChange={event => { setSearch(event.currentTarget.value); setProviders(false); setError(""); }} />;
+  const results = <div id={embedded ? "settings-model-options" : "kick-model-options"} className={ui.results}
+    aria-busy={busy} ref={list} inert={providers}>
+    {open && <>
+      {error && <div className={ui.notice} role="alert">{error}</div>}
+      {catalog?.error && <div className={ui.notice} role="status">{catalog.error}</div>}
+      {rows.map(item => <Rounded key={providerId + "/" + item.id} radius={10}>
+        <button type="button" className={ui.row} title={item.id} aria-pressed={isActive && model.name === item.id}
+          disabled={busy} onClick={() => {
+            if (!isActive || item.id !== model.name) void save(item.id);
+          }}>
+          <span className={ui.label}>{item.label}{item.free ? " (Free)" : ""}</span>
+          {embedded && isActive && model.name === item.id && <span className={ui.inUse}>In use<span className={ui.dot} /></span>}
+        </button>
+      </Rounded>)}
+      {manual ? <Rounded radius={10}>
+        <button type="button" className={ui.row} disabled={busy} onClick={() => void save(query)}>
+          <span className={ui.label}>{query}</span>
+        </button>
+      </Rounded> : !rows.length && !catalog?.error && <div className={ui.notice} role="status">
+        {catalog ? "No matching models" : "Loading models…"}
+      </div>}
+    </>}
+  </div>;
   const panel = <>
     <div className={ui.header}>
-      {provider && <Rounded radius={10}>
-        <button type="button" ref={providerButton} className={ui.provider} aria-label={`Provider: ${provider.title}`}
-          aria-expanded={open && providers} aria-controls={providerOptionsId}
-          onClick={() => setProviders(!providers)}>
-          {provider.icon ? <KickIcon name={provider.icon} /> : <span>{provider.title.slice(0, 1)}</span>}
-          <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
-            <title>Providers</title>
-            <path d="M3.25 4.875 6.5 8.125 9.75 4.875" fill="none" stroke="currentColor"
-              strokeWidth="1.08333" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-      </Rounded>}
-      <TextField radius={10} className={ui.search} ref={input} aria-label="Search models" placeholder="Search"
-        autoComplete="off" spellCheck={false} maxLength={200} value={search}
-        onChange={event => { setSearch(event.currentTarget.value); setProviders(false); setError(""); }} />
+      {providerButtonNode}
+      {!embedded && searchField}
+      {embedded && action}
     </div>
-    <div id={embedded ? "settings-model-options" : "kick-model-options"} className={ui.results} aria-busy={busy} ref={list} inert={providers}>
-      {open && <>
-        {error && <div className={ui.notice} role="alert">{error}</div>}
-        {catalog?.error && <div className={ui.notice} role="status">{catalog.error}</div>}
-        {rows.map(item => <Rounded key={providerId + "/" + item.id} radius={10}>
-          <button type="button" className={ui.row} title={item.id} aria-pressed={isActive && model.name === item.id}
-            disabled={busy} onClick={() => {
-              if (!isActive || item.id !== model.name) void save(item.id);
-            }}>{item.label}</button>
-        </Rounded>)}
-        {manual ? <Rounded radius={10}>
-          <button type="button" className={ui.row} disabled={busy} onClick={() => void save(query)}>{query}</button>
-        </Rounded> : !rows.length && !catalog?.error && <div className={ui.notice} role="status">
-          {catalog ? "No matching models" : "Loading models…"}
-        </div>}
-      </>}
-    </div>
+    {embedded ? <div className={ui.browser}>
+      {searchField}
+      {results}
+    </div> : results}
     {isActive && active && active.efforts.length > 1 && <EffortSlider key={providerId + "/" + model.name}
       levels={active.efforts} effort={typeof saving === "string" ? saving : effort}
       busy={busy} save={level => void save(model.name, level)} />}
